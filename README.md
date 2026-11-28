@@ -56,8 +56,8 @@ pip install pyinstaller requests spotifyscraper
 
 **Linux**
 ```bash
-pyinstaller --onefile --name downloader --collect-all ytmusicapi --collect-all yt_dlp downloader.py
-pyinstaller --onefile --name spotify_meta spotify_meta_sidecar.py
+pyinstaller --onefile --name downloader --collect-all ytmusicapi --collect-all yt_dlp src-tauri/python/downloader.py
+pyinstaller --onefile --name spotify_meta src-tauri/python/spotify_meta.py
 mv dist/downloader   src-tauri/binaries/downloader-x86_64-unknown-linux-gnu
 mv dist/spotify_meta src-tauri/binaries/spotify_meta-x86_64-unknown-linux-gnu
 chmod +x src-tauri/binaries/*
@@ -65,8 +65,8 @@ chmod +x src-tauri/binaries/*
 
 **Windows**
 ```powershell
-pyinstaller --onefile --name downloader --collect-all ytmusicapi --collect-all yt_dlp downloader.py
-pyinstaller --onefile --name spotify_meta spotify_meta_sidecar.py
+pyinstaller --onefile --name downloader --collect-all ytmusicapi --collect-all yt_dlp src-tauri/python/downloader.py
+pyinstaller --onefile --name spotify_meta src-tauri/python/spotify_meta.py
 move dist\downloader.exe   src-tauri\binaries\downloader-x86_64-pc-windows-msvc.exe
 move dist\spotify_meta.exe src-tauri\binaries\spotify_meta-x86_64-pc-windows-msvc.exe
 ```
