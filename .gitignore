@@ -42,3 +42,11 @@ test/
 test.py
 downloader.spec
 spotify_meta.spec
+.legacy/
+.legacy_python/
+.legacy_root_py/
+.legacy_rust/
+.icon_backup/
+build_scripts/
+*.spec
+*.pyc
