@@ -1,10 +1,8 @@
 name: 'publish'
-
 on:
   push:
     tags:
       - 'v*'
-
 jobs:
   publish-tauri:
     permissions:
@@ -13,34 +11,26 @@ jobs:
       fail-fast: false
       matrix:
         platform: [windows-latest, ubuntu-22.04]
-
     runs-on: ${{ matrix.platform }}
-
     steps:
       - uses: actions/checkout@v4
-
       - name: Remove rust-toolchain.toml (Ubuntu only)
         if: matrix.platform == 'ubuntu-22.04'
         run: rm -f rust-toolchain.toml
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: 'npm'
-
       - name: Install frontend dependencies
         run: npm ci
-
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
-
       - name: Install system dependencies (Ubuntu only)
         if: matrix.platform == 'ubuntu-22.04'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
-
       - name: Download bundled FFmpeg (Windows)
         if: matrix.platform == 'windows-latest'
         shell: pwsh
@@ -54,7 +44,6 @@ jobs:
           Expand-Archive -Path $zip -DestinationPath "$env:RUNNER_TEMP\ffmpeg" -Force
           $root = Get-ChildItem "$env:RUNNER_TEMP\ffmpeg" -Directory | Select-Object -First 1
           Copy-Item "$($root.FullName)\bin\ffmpeg.exe" "$dir\d3khan-ffmpeg-x86_64-pc-windows-msvc.exe"
-
       - name: Download bundled FFmpeg (Linux)
         if: matrix.platform == 'ubuntu-22.04'
         shell: bash
@@ -69,53 +58,33 @@ jobs:
           tar -xJf "$archive" -C "$RUNNER_TEMP/ffmpeg" --strip-components=1
           cp "$RUNNER_TEMP/ffmpeg/bin/ffmpeg" "$dir/d3khan-ffmpeg-x86_64-unknown-linux-gnu"
           chmod +x "$dir/d3khan-ffmpeg-x86_64-unknown-linux-gnu"
-
       - name: Verify bundled binaries
         shell: bash
         run: |
           echo "=== Binaries directory ==="
           ls -la src-tauri/binaries/ || true
-
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
           pip install --force-reinstall "yt-dlp[default] @ https://github.com/yt-dlp/yt-dlp/archive/master.tar.gz"
           pip install --force-reinstall git+https://github.com/sigma67/ytmusicapi.git
           pip install pyinstaller requests spotifyscraper mutagen
-
       - name: Build downloader sidecar
         shell: bash
         run: |
           COLLECT="--collect-all ytmusicapi --collect-all yt_dlp"
-          if python -c "import yt_dlp_ejs" 2>/dev/null; then
-            COLLECT="$COLLECT --collect-all yt_dlp_ejs"
-          fi
-          EXTRA="--noupx --clean"
-          if [ "${{ matrix.platform }}" = "windows-latest" ]; then
-            python build_scripts/exe_version.py > version_info.txt
-            EXTRA="$EXTRA --version-file version_info.txt"
-          fi
-          pyinstaller --onefile $EXTRA --name downloader $COLLECT src-tauri/python/downloader.py
-
+          if python -c "import yt_dlp_ejs" 2>/dev/null; then COLLECT="$COLLECT --collect-all yt_dlp_ejs"; fi
+          pyinstaller --onefile --noupx --clean --name downloader $COLLECT src-tauri/python/downloader.py
       - name: Build spotify_meta sidecar
         shell: bash
         run: |
           COLLECT=""
-          if python -c "import spotify_scraper" 2>/dev/null; then
-            COLLECT="--collect-all spotify_scraper"
-          fi
-          EXTRA="--noupx --clean"
-          if [ "${{ matrix.platform }}" = "windows-latest" ]; then
-            python build_scripts/exe_version.py > version_info.txt
-            EXTRA="$EXTRA --version-file version_info.txt"
-          fi
-          pyinstaller --onefile $EXTRA --name spotify_meta $COLLECT src-tauri/python/spotify_meta.py
-
+          if python -c "import spotify_scraper" 2>/dev/null; then COLLECT="--collect-all spotify_scraper"; fi
+          pyinstaller --onefile --noupx --clean --name spotify_meta $COLLECT src-tauri/python/spotify_meta.py
       - name: Prepare sidecars (Windows)
         if: matrix.platform == 'windows-latest'
         shell: bash
@@ -123,7 +92,6 @@ jobs:
           mkdir -p src-tauri/binaries
           cp dist/downloader.exe    src-tauri/binaries/downloader-x86_64-pc-windows-msvc.exe
           cp dist/spotify_meta.exe  src-tauri/binaries/spotify_meta-x86_64-pc-windows-msvc.exe
-
       - name: Prepare sidecars (Ubuntu)
         if: matrix.platform == 'ubuntu-22.04'
         run: |
@@ -131,7 +99,6 @@ jobs:
           cp dist/downloader    src-tauri/binaries/downloader-x86_64-unknown-linux-gnu
           cp dist/spotify_meta  src-tauri/binaries/spotify_meta-x86_64-unknown-linux-gnu
           chmod +x src-tauri/binaries/*
-
       - name: Build and Release Tauri App
         uses: tauri-apps/tauri-action@v0
         env:

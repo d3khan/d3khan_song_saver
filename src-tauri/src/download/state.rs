@@ -10,9 +10,7 @@ pub struct PlaylistState {
     pub manifest: std::collections::HashMap<String, String>,
 }
 
-pub fn sync_key(meta: &TrackMeta, mode: &str) -> String {
-    format!("{}::{}", meta.id, mode)
-}
+pub fn sync_key(meta: &TrackMeta, mode: &str) -> String { format!("{}::{}", meta.id, mode) }
 
 pub fn display_name(meta: &TrackMeta) -> String {
     match (meta.folder_name.as_deref(), meta.playlist_url.as_deref()) {
@@ -26,16 +24,10 @@ pub fn display_name(meta: &TrackMeta) -> String {
 pub fn load_or_new(path: &Path, meta: &TrackMeta) -> PlaylistState {
     if path.exists() {
         if let Ok(text) = std::fs::read_to_string(path) {
-            if let Ok(s) = serde_json::from_str::<PlaylistState>(&text) {
-                return s;
-            }
+            if let Ok(s) = serde_json::from_str::<PlaylistState>(&text) { return s; }
         }
     }
-    PlaylistState {
-        playlist_name: display_name(meta),
-        downloaded_tracks: HashSet::new(),
-        manifest: Default::default(),
-    }
+    PlaylistState { playlist_name: display_name(meta), downloaded_tracks: HashSet::new(), manifest: Default::default() }
 }
 
 pub fn save(path: &Path, state: &PlaylistState) {
@@ -47,9 +39,7 @@ pub fn remove_files_from_manifest(state_path: &Path, files: &[String]) {
         if let Ok(mut state) = serde_json::from_str::<PlaylistState>(&text) {
             for p in files {
                 state.manifest.retain(|_, v| v != p);
-                state
-                    .downloaded_tracks
-                    .retain(|k| state.manifest.get(k).map(|v| v != p).unwrap_or(true));
+                state.downloaded_tracks.retain(|k| state.manifest.get(k).map(|v| v != p).unwrap_or(true));
             }
             save(state_path, &state);
         }
@@ -57,10 +47,7 @@ pub fn remove_files_from_manifest(state_path: &Path, files: &[String]) {
 }
 
 pub fn orphans(state: &PlaylistState, current: &HashSet<String>) -> Vec<String> {
-    state
-        .manifest
-        .iter()
+    state.manifest.iter()
         .filter(|(id, p)| !current.contains(*id) && Path::new(p).exists())
-        .map(|(_, p)| p.clone())
-        .collect()
+        .map(|(_, p)| p.clone()).collect()
 }

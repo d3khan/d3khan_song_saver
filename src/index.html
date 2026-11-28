@@ -1,314 +1,169 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>d3khan song saver</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
-
 <body>
   <a class="skip-link" href="#main">Skip to main content</a>
-
   <div class="app">
     <header class="app-header">
       <div class="brand">
-        <span class="brand-mark" aria-hidden="true"><img src="/song_downloader_icon.svg" alt="Logo"
-            style="width: 24px; height: 24px; object-fit: contain;"></span>
-        <div class="brand-text">
-          <h1>d3khan song saver</h1>
-          <p class="subtitle">Fetch tracks, and keep playlist folders in step</p>
-        </div>
+        <span class="brand-mark" aria-hidden="true"><img src="./song_downloader_icon.svg" alt="Logo" style="width:24px;height:24px;object-fit:contain;"></span>
+        <div class="brand-text"><h1>d3khan song saver</h1><p class="subtitle">Fetch tracks, and keep playlist folders in step</p></div>
       </div>
       <div class="header-status">
-        <span id="status-pill" class="status-pill" data-status="idle">
-          <span class="pill-dot" aria-hidden="true"></span>
-          <span id="status-text">Idle</span>
-        </span>
-        <button type="button" id="settings-btn" class="btn ghost icon-btn" aria-label="Settings" title="Settings"
-          hidden></button>
+        <span id="status-pill" class="status-pill" data-status="idle"><span class="pill-dot" aria-hidden="true"></span><span id="status-text">Idle</span></span>
       </div>
     </header>
-
     <main class="layout" id="main">
       <section class="panel panel-setup" aria-labelledby="setup-title">
         <h2 class="panel-title" id="setup-title">Job setup</h2>
-
         <div class="field-group">
-          <div class="row-label">
-            <span class="label" id="folder-label">Output folder</span>
-            <button type="button" id="browse-btn" class="btn secondary sm">Browse folder</button>
-          </div>
-          <div class="path-field" id="path-field">
-            <span class="path-placeholder" id="folder-placeholder">No folder chosen yet</span>
-            <code class="path-value" id="folder-value" hidden></code>
-          </div>
+          <div class="row-label"><span class="label" id="folder-label">Output folder</span><button type="button" id="browse-btn" class="btn secondary sm">Browse folder</button></div>
+          <div class="path-field" id="path-field"><span class="path-placeholder" id="folder-placeholder">No folder chosen yet</span><code class="path-value" id="folder-value" hidden></code></div>
         </div>
-
         <div class="field-group">
           <div class="seg" role="tablist" aria-label="Link input mode">
-            <button type="button" class="seg-btn is-active" id="tab-single" role="tab" aria-selected="true"
-              aria-controls="panel-single">Single link</button>
-            <button type="button" class="seg-btn" id="tab-bulk" role="tab" aria-selected="false"
-              aria-controls="panel-bulk">Bulk links</button>
+            <button type="button" class="seg-btn is-active" id="tab-single" role="tab" aria-selected="true" aria-controls="panel-single">Single link</button>
+            <button type="button" class="seg-btn" id="tab-bulk" role="tab" aria-selected="false" aria-controls="panel-bulk">Bulk links</button>
           </div>
-
-          <div class="input-panel" id="panel-single" role="tabpanel" aria-labelledby="tab-single"
-            style="position: relative;">
+          <div class="input-panel" id="panel-single" role="tabpanel" aria-labelledby="tab-single" style="position:relative;">
             <label class="label" for="url-input">Search for a song or paste a link</label>
-            <div style="display: flex; gap: 8px;">
-              <input type="text" id="url-input" class="text-input" spellcheck="false" autocomplete="off"
-                placeholder="https://open.spotify.com/… or https://youtube.com/…" aria-describedby="url-note"
-                style="flex: 1;" />
-              <button type="button" id="find-btn" class="btn secondary" style="padding: 0 20px;">Find</button>
+            <div style="display:flex;gap:8px;">
+              <input type="text" id="url-input" class="text-input" spellcheck="false" autocomplete="off" placeholder="https://open.spotify.com/… or https://youtube.com/…" aria-describedby="url-note" style="flex:1;" />
+              <button type="button" id="find-btn" class="btn secondary" style="padding:0 20px;">Find</button>
             </div>
-            <p class="field-note" id="url-note">Paste a Spotify/YouTube/YouTube Music link, or type a song name to find
-              matches.</p>
+            <p class="field-note" id="url-note">Paste a Spotify/YouTube/YouTube Music link, or type a song name to find matches.</p>
             <div id="search-results" class="search-results" hidden></div>
           </div>
-
           <div class="input-panel" id="panel-bulk" role="tabpanel" aria-labelledby="tab-bulk" hidden>
             <label class="label" for="urls-input">Links — one per line</label>
-            <textarea id="urls-input" class="text-area" rows="5" spellcheck="false"
-              placeholder="https://open.spotify.com/…&#10;https://youtube.com/…"
-              aria-describedby="urls-note"></textarea>
+            <textarea id="urls-input" class="text-area" rows="5" spellcheck="false" placeholder="https://open.spotify.com/…&#10;https://youtube.com/…" aria-describedby="urls-note"></textarea>
             <p class="field-note" id="urls-note">Split on newlines · duplicates removed automatically.</p>
-            <p class="field-note" id="bulk-note" style="color:#e0a458; font-weight:600; margin-top:8px;">
-              ⚠ Sync is not supported in bulk link mode.
-            </p>
+            <p class="field-note" id="bulk-note" style="color:#e0a458;font-weight:600;margin-top:8px;">⚠ Sync is not supported in bulk link mode.</p>
           </div>
         </div>
-
         <div class="field-group">
           <span class="label" id="mode-label">Mode</span>
           <div class="mode-cards" role="radiogroup" aria-labelledby="mode-label">
-            <label class="mode-card" for="mode-download">
-              <input type="radio" name="job-mode" id="mode-download" value="download" class="sr-only" />
-              <span class="mode-name">Download</span>
-              <span class="mode-desc">Fetch new files and save playlist state for a later sync — no comparisons or
-                deletions.</span>
-            </label>
-            <label class="mode-card is-selected" id="mode-sync-card" for="mode-sync">
-              <input type="radio" name="job-mode" id="mode-sync" value="sync" class="sr-only" checked />
-              <span class="mode-name">Sync <span class="mode-flag">recommended</span></span>
-              <span class="mode-desc">Update a playlist folder — skip existing files, review removals.</span>
-            </label>
+            <label class="mode-card" for="mode-download"><input type="radio" name="job-mode" id="mode-download" value="download" class="sr-only" /><span class="mode-name">Download</span><span class="mode-desc">Fetch new files and save playlist state for a later sync — no comparisons or deletions.</span></label>
+            <label class="mode-card is-selected" id="mode-sync-card" for="mode-sync"><input type="radio" name="job-mode" id="mode-sync" value="sync" class="sr-only" checked /><span class="mode-name">Sync <span class="mode-flag">recommended</span></span><span class="mode-desc">Update a playlist folder — skip existing files, review removals.</span></label>
           </div>
-          <div class="field" style="margin-top: 12px;">
+          <div class="field" style="margin-top:12px;">
             <span class="field-label">Media</span>
             <div class="seg" id="media-mode-seg">
-              <button type="button" class="seg-btn is-active" data-media-mode="audio">
-                Audio (MP3)
-              </button>
-              <button type="button" class="seg-btn" data-media-mode="video">
-                Video (MP4)
-              </button>
+              <button type="button" class="seg-btn is-active" data-media-mode="audio">Audio (MP3)</button>
+              <button type="button" class="seg-btn" data-media-mode="video">Video (MP4)</button>
             </div>
           </div>
         </div>
-
-        <div class="what-happens" id="what-happens">
-          <span class="wa-label">What happens</span>
-          <p class="wa-text" id="what-happens-text"></p>
-        </div>
-
-        <div class="field" style="margin-top: 12px;">
+        <div class="what-happens" id="what-happens"><span class="wa-label">What happens</span><p class="wa-text" id="what-happens-text"></p></div>
+        <div class="field" id="quality-field" style="margin-top:12px;display:none;">
           <span class="field-label">Video quality</span>
-          <select id="quality-select" class="text-input">
-            <option value="best">Best (1080p, H.264)</option>
-            <option value="1080">1080p</option>
-            <option value="720">720p</option>
-            <option value="480">480p</option>
-            <option value="360">360p</option>
-          </select>
+          <select id="quality-select" class="text-input" disabled><option value="" disabled selected>Select quality</option></select>
+          <p class="field-note" id="quality-hint"></p>
         </div>
-
-        <div class="actions">
-          <button type="button" id="start-btn" class="btn primary" disabled>Start sync</button>
-          <button type="button" id="cancel-btn" class="btn danger-ghost" hidden>Cancel job</button>
-        </div>
+        <div class="actions"><button type="button" id="start-btn" class="btn primary" disabled>Start sync</button><button type="button" id="cancel-btn" class="btn danger-ghost" hidden>Cancel job</button></div>
       </section>
-
       <section class="panel panel-activity" aria-labelledby="activity-title">
         <h2 class="panel-title" id="activity-title">Progress</h2>
-
         <div class="progress-block" role="status" aria-live="polite">
-          <div class="progress-head">
-            <span class="phase-chip" id="phase-chip">Waiting</span>
-            <span class="progress-counts" id="progress-counts">—</span>
-          </div>
-          <div class="bar is-empty" id="progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"
-            aria-valuenow="0" aria-busy="false" aria-label="Job progress">
-            <div class="bar-fill" id="bar-fill"></div>
-          </div>
+          <div class="progress-head"><span class="phase-chip" id="phase-chip">Waiting</span><span class="progress-counts" id="progress-counts">—</span></div>
+          <div class="bar is-empty" id="progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-busy="false" aria-label="Job progress"><div class="bar-fill" id="bar-fill"></div></div>
           <p class="progress-title" id="progress-title">Nothing running — start a job to see progress here.</p>
         </div>
-
         <div class="log-block" id="log-block">
-          <div class="log-head">
-            <h3 class="log-title">Activity log</h3>
-            <div class="log-tools">
-              <button type="button" id="log-collapse-btn" class="btn tiny ghost" aria-expanded="true"
-                aria-controls="log-body">Collapse</button>
-              <button type="button" id="log-clear-btn" class="btn tiny ghost">Clear</button>
-            </div>
-          </div>
-          <div class="log-body" id="log-body" role="log" aria-live="polite" aria-relevant="additions">
-            <p class="log-empty" id="log-empty">Log lines appear here while a job runs.</p>
-            <div id="log-lines"></div>
-          </div>
+          <div class="log-head"><h3 class="log-title">Activity log</h3><div class="log-tools"><button type="button" id="log-collapse-btn" class="btn tiny ghost" aria-expanded="true" aria-controls="log-body">Collapse</button><button type="button" id="log-clear-btn" class="btn tiny ghost">Clear</button></div></div>
+          <div class="log-body" id="log-body" role="log" aria-live="polite" aria-relevant="additions"><p class="log-empty" id="log-empty">Log lines appear here while a job runs.</p><div id="log-lines"></div></div>
         </div>
       </section>
     </main>
-
-    <footer class="app-footer">
-      <p id="app-copyright">© 2026 d3khan</p>
-    </footer>
+    <footer class="app-footer"><p id="app-copyright">© 2026 d3khan</p></footer>
   </div>
-
   <div class="toast-region" id="toast-region" role="status" aria-live="polite"></div>
-
-  <div id="batch-pause-modal" role="dialog" aria-modal="true" aria-labelledby="batch-pause-title"
-    style="position: fixed; inset: 0; z-index: 9999; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,0.55); padding: 24px;">
-    <div
-      style="background: var(--surface, #1e1e1e); color: var(--text, #ffffff); border: 1px solid var(--border, #333); border-radius: 12px; max-width: 520px; width: 100%; padding: 24px; box-shadow: 0 20px 60px rgba(0,0,0,0.5);">
-      <h2 id="batch-pause-title" style="margin: 0 0 12px; font-size: 1.15rem;">YouTube verification needed</h2>
-      <p id="batch-pause-msg" style="margin: 0 0 16px; line-height: 1.5;">YouTube is asking for verification.</p>
-      <ol style="margin: 0 0 20px 20px; padding: 0; line-height: 1.6;">
-        <li>Open YouTube in your browser.</li>
-        <li>Watch any short video (1-2 minutes) so YouTube registers your session.</li>
-        <li>Click <strong>Continue</strong> below to resume the batch.</li>
-      </ol>
-      <div style="display: flex; gap: 12px; justify-content: flex-end;">
-        <button type="button" id="batch-resume-btn" class="btn primary">Continue</button>
-      </div>
+  <div id="batch-pause-modal" role="dialog" aria-modal="true" aria-labelledby="batch-pause-title" style="position:fixed;inset:0;z-index:9999;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,0.55);padding:24px;">
+    <div style="background:var(--surface,#1e1e1e);color:var(--text,#fff);border:1px solid var(--border,#333);border-radius:12px;max-width:520px;width:100%;padding:24px;box-shadow:0 20px 60px rgba(0,0,0,0.5);">
+      <h2 id="batch-pause-title" style="margin:0 0 12px;font-size:1.15rem;">YouTube verification needed</h2>
+      <p id="batch-pause-msg" style="margin:0 0 16px;line-height:1.5;">YouTube is asking for verification.</p>
+      <ol style="margin:0 0 20px 20px;padding:0;line-height:1.6;"><li>Open YouTube in your browser.</li><li>Watch any short video (1-2 minutes) so YouTube registers your session.</li><li>Click <strong>Continue</strong> below to resume the batch.</li></ol>
+      <div style="display:flex;gap:12px;justify-content:flex-end;"><button type="button" id="batch-resume-btn" class="btn primary">Continue</button></div>
     </div>
   </div>
-
-  <!-- Sync Deletion Prompt Modal -->
-  <div id="sync-delete-modal" role="dialog" aria-modal="true"
-    style="position: fixed; inset: 0; z-index: 9999; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,0.55); padding: 24px;">
-    <div
-      style="background: var(--surface, #1e1e1e); color: var(--text, #ffffff); border: 1px solid var(--border, #333); border-radius: 12px; max-width: 520px; width: 100%; padding: 24px; box-shadow: 0 20px 60px rgba(0,0,0,0.5);">
-      <h2 style="margin: 0 0 12px; font-size: 1.15rem;">Sync: Remove old tracks?</h2>
-      <p id="sync-delete-msg" style="margin: 0 0 16px; line-height: 1.5;">These tracks are no longer in the playlist.
-        Delete them from your device?</p>
-      <p style="margin: 0 0 20px; color: var(--text-dim, #aaa); font-size: 14px;">Auto-dismissing in <span
-          id="sync-delete-timer" style="font-weight: bold; color: #fff;">10</span> seconds...</p>
-      <div style="display: flex; gap: 12px; justify-content: flex-end;">
-        <button type="button" id="sync-delete-cancel-btn" class="btn ghost">Keep Files</button>
-        <button type="button" id="sync-delete-confirm-btn" class="btn danger">Delete Files</button>
-      </div>
+  <div id="sync-delete-modal" role="dialog" aria-modal="true" style="position:fixed;inset:0;z-index:9999;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,0.55);padding:24px;">
+    <div style="background:var(--surface,#1e1e1e);color:var(--text,#fff);border:1px solid var(--border,#333);border-radius:12px;max-width:520px;width:100%;padding:24px;box-shadow:0 20px 60px rgba(0,0,0,0.5);">
+      <h2 style="margin:0 0 12px;font-size:1.15rem;">Sync: Remove old tracks?</h2>
+      <p id="sync-delete-msg" style="margin:0 0 16px;line-height:1.5;">These tracks are no longer in the playlist. Delete them from your device?</p>
+      <p style="margin:0 0 20px;color:var(--text-dim,#aaa);font-size:14px;">Auto-dismissing in <span id="sync-delete-timer" style="font-weight:bold;color:#fff;">10</span> seconds...</p>
+      <div style="display:flex;gap:12px;justify-content:flex-end;"><button type="button" id="sync-delete-cancel-btn" class="btn ghost">Keep Files</button><button type="button" id="sync-delete-confirm-btn" class="btn danger">Delete Files</button></div>
     </div>
   </div>
-
   <script src="./app.js"></script>
-
-
-<!-- d3khan-meter-v1 -->
-
-<!-- d3khan-quality-start -->
-<script>
-(function () {
-  var RATE = { "360": 100000, "480": 150000, "720": 325000, "1080": 600000, best: 600000 };
-  var PLACEHOLDER = '<option value="" disabled selected>Select quality</option>';
-  window.__lastTracks = window.__lastTracks || [];
-  function field(){ return document.getElementById("quality-field") || (sel()||{}).parentElement || null; }
-  function sel(){ return document.getElementById("quality-select"); }
-  function hint(){ return document.getElementById("quality-hint"); }
-  function durTotal(){ var t=0; (window.__lastTracks||[]).forEach(function(x){ t+=(x.durationMs||x.duration_ms||0)/1000; }); return t; }
-  function mediaButtons(){
-    var out=[], c=document.querySelectorAll('[data-media-mode], #media-mode-seg *, .seg button, .seg [role="radio"], .seg label');
-    for (var i=0;i<c.length;i++){ var t=(c[i].textContent||"").trim();
-      if (/audio\s*\(mp3\)|video\s*\(mp4\)|^(audio|video)$/i.test(t)) out.push(c[i]); }
-    return out.filter(function(el){ return !out.some(function(o){ return o!==el && el.contains(o); }); });
-  }
-  function isVideo(){
-    try { if (window.state && window.state.mediaMode) return window.state.mediaMode==="video"; } catch(e){}
-    var b=mediaButtons(), i;
-    for (i=0;i<b.length;i++){
-      var act = b[i].classList.contains("active")||b[i].classList.contains("selected")||b[i].classList.contains("is-active")||
-                b[i].getAttribute("aria-pressed")==="true"||b[i].getAttribute("aria-selected")==="true"||b[i].hasAttribute("checked");
-      if (act) return /video/i.test(b[i].textContent||"");
+  <script>
+  (function(){
+    var RATE={"360":100000,"480":150000,"720":325000,"1080":600000,best:600000};
+    window.__lastTracks=window.__lastTracks||[];
+    function sel(){return document.getElementById("quality-select");}
+    function field(){var s=sel();return document.getElementById("quality-field")||(s?s.parentElement:null);}
+    function hint(){return document.getElementById("quality-hint");}
+    function durTotal(){var t=0;(window.__lastTracks||[]).forEach(function(x){t+=(x.durationMs||x.duration_ms||0)/1000;});return t;}
+    function isVideo(){var b=document.querySelector('[data-media-mode="video"]');return !!b&&b.classList.contains("is-active");}
+    function setText(el,txt){if(el&&el.textContent!==txt)el.textContent=txt;}
+    function setDisplay(el,d){if(el&&el.style.display!==d)el.style.display=d;}
+    function refreshTotal(){
+      var s=sel();if(!s)return;var n=(window.__lastTracks||[]).length;
+      if(!n){setText(hint(),"Select tracks to see sizes.");return;}
+      var mb=((durTotal()*(RATE[s.value]||RATE.best))/1048576).toFixed(1);
+      setText(hint(),n+" track(s) · ≈ "+mb+" MB total at "+(s.value==="best"?"1080p":s.value+"p"));
     }
-    for (i=0;i<b.length;i++){
-      var m=(getComputedStyle(b[i]).backgroundColor||"").match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-      if (m && (+m[1]+ +m[2]+ +m[3])>600) return /video/i.test(b[i].textContent||"");
+    function apply(){
+      var f=field(),s=sel();if(!f||!s)return;
+      var video=isVideo(),has=(window.__lastTracks||[]).length>0;
+      setDisplay(f,video?"":"none");
+      if(s){s.disabled=!has;if(!has)s.innerHTML='<option value="" disabled selected>Select quality</option>';}
+      if(video&&has)refreshTotal();
     }
-    return false;
-  }
-  window.populateQualityDropdown = function(){
-    var s=sel(); if(!s) return;
-    var d=durTotal(); s.innerHTML="";
-    ["best","1080","720","480","360"].forEach(function(h){
-      var mb=((d*(RATE[h]||RATE.best))/1048576).toFixed(1);
-      var o=document.createElement("option"); o.value=h;
-      o.textContent=(h==="best"?"Best (1080p, H.264)":h+"p")+"  ·  ≈ "+mb+" MB";
-      s.appendChild(o);
-    });
+    window.__applyQualityVisibility=apply;
+    (function hook(){
+      if(!window.__TAURI__||!window.__TAURI__.core){setTimeout(hook,50);return;}
+      var orig=window.__TAURI__.core.invoke.bind(window.__TAURI__.core);
+      window.__TAURI__.core.invoke=function(cmd,args){
+        if(cmd==="download_track"&&args&&typeof args==="object"&&isVideo()){var s=sel();if(s&&!s.disabled)args.quality=s.value;}
+        return orig(cmd,args).then(function(res){
+          if((cmd==="resolve_input"||cmd==="resolve_bulk_input"||cmd==="search_youtube")&&Array.isArray(res)&&res.length){
+            window.__lastTracks=res;
+            if(typeof window.populateQualityDropdown==="function")window.populateQualityDropdown(res[0]);
+            apply();
+          }
+          return res;
+        });
+      };
+    })();
+    document.addEventListener("click",function(){setTimeout(apply,0);},true);
+    document.addEventListener("change",function(){setTimeout(apply,0);},true);
     apply();
-  };
-  function refreshTotal(){
-    var s=sel(), f=field(); if(!s||!f) return;
-    var h=hint(); if(!h){ h=document.createElement("p"); h.className="hint"; h.id="quality-hint"; f.appendChild(h); }
-    var n=(window.__lastTracks||[]).length;
-    var mb=((durTotal()*(RATE[s.value]||RATE.best))/1048576).toFixed(1);
-    h.textContent = n ? n+" track(s) · ≈ "+mb+" MB total at "+(s.value==="best"?"1080p":s.value+"p") : "Select tracks to see sizes.";
-  }
-  function apply(){
-    var f=field(), s=sel(); if(!f) return;
-    var video=isVideo(), has=(window.__lastTracks||[]).length>0;
-    f.style.display = video ? "" : "none";
-    if (s){ s.disabled=!has; if(!has) s.innerHTML=PLACEHOLDER; }
-    if (video && s && !s.disabled) refreshTotal();
-  }
-  window.__applyQualityVisibility = apply;
-  (function hook(){
-    if (!window.__TAURI__ || !window.__TAURI__.core){ setTimeout(hook,50); return; }
-    var orig=window.__TAURI__.core.invoke.bind(window.__TAURI__.core);
-    window.__TAURI__.core.invoke=function(cmd,args){
-      if (cmd==="download_track" && args && typeof args==="object" && isVideo()){
-        var s=sel(); if (s && !s.disabled) args.quality=s.value;
-      }
-      return orig(cmd,args).then(function(res){
-        if ((cmd==="resolve_input"||cmd==="resolve_bulk_input"||cmd==="search_youtube") && Array.isArray(res) && res.length){
-          window.__lastTracks=res; window.populateQualityDropdown(res[0]);
-        }
-        return res;
-      });
-    };
   })();
-  if (typeof MutationObserver!=="undefined"){
-    new MutationObserver(function(){ apply(); }).observe(document.body,{subtree:true,childList:true,attributes:true,
-      attributeFilter:["class","aria-pressed","aria-selected","checked"]});
-  }
-  document.addEventListener("click", function(){ setTimeout(apply,0); }, true);
-  document.addEventListener("change", function(){ setTimeout(apply,0); setTimeout(refreshTotal,0); }, true);
-  setInterval(apply,800);
-  apply();
-})();
-</script>
-<script>
-(function boot(){
-  if (!window.__TAURI__ || !window.__TAURI__.event || !window.__TAURI__.event.listen){ setTimeout(boot,100); return; }
-  var el=document.getElementById("d3khan-meter");
-  if(!el){ el=document.createElement("div"); el.id="d3khan-meter";
-    el.style.cssText="position:fixed;left:12px;right:12px;bottom:8px;z-index:9999;background:#101014;border:1px solid #333;border-radius:8px;padding:6px 10px;font:12px/1.4 monospace;color:#ddd;display:none;pointer-events:none;";
-    document.body.appendChild(el); }
-  function mb(n){ return ((Number(n)||0)/1048576).toFixed(1); }
-  function eta(s){ s=Number(s)||0; if(!s) return "--:--"; var m=Math.floor(s/60), r=Math.floor(s%60); return m+":"+(r<10?"0":"")+r; }
-  window.__TAURI__.event.listen("download-bytes", function(e){
-    var p=e.payload||{}; el.style.display="block";
-    el.textContent=(p.title||"Downloading")+" — "+mb(p.downloaded)+" / "+mb(p.total)+" MB ("+(p.percent||0)+"%) · "+mb(p.speed)+" MB/s · ETA "+eta(p.eta);
-  });
-  window.__TAURI__.event.listen("download-progress", function(e){
-    var st=(e.payload||{}).status||"";
-    if (/Finished|Skipped|Converted|All done/i.test(st)) el.style.display="none";
-  });
-})();
-</script>
-<!-- d3khan-quality-end -->
+  </script>
+  <script>
+  (function boot(){
+    if(!window.__TAURI__||!window.__TAURI__.event||!window.__TAURI__.event.listen){setTimeout(boot,100);return;}
+    var el=document.getElementById("d3khan-meter");
+    if(!el){el=document.createElement("div");el.id="d3khan-meter";
+      el.style.cssText="position:fixed;left:12px;right:12px;bottom:8px;z-index:9999;background:#101014;border:1px solid #333;border-radius:8px;padding:6px 10px;font:12px/1.4 monospace;color:#ddd;display:none;pointer-events:none;";
+      document.body.appendChild(el);}
+    function mb(n){return((Number(n)||0)/1048576).toFixed(1);}
+    function eta(s){s=Number(s)||0;if(!s)return"--:--";var m=Math.floor(s/60),r=Math.floor(s%60);return m+":"+(r<10?"0":"")+r;}
+    window.__TAURI__.event.listen("download-bytes",function(e){
+      var p=e.payload||{};el.style.display="block";
+      el.textContent=(p.title||"Downloading")+" — "+mb(p.downloaded)+" / "+mb(p.total)+" MB ("+(p.percent||0)+"%) · "+mb(p.speed)+" MB/s · ETA "+eta(p.eta);
+    });
+    window.__TAURI__.event.listen("download-progress",function(e){
+      var st=(e.payload||{}).status||"";
+      if(/Finished|Skipped|Converted|All done/i.test(st))el.style.display="none";
+    });
+  })();
+  </script>
 </body>
-
 </html>
