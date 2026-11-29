@@ -101,51 +101,7 @@
     </div>
   </div>
   <script src="./app.js"></script>
-  <script>
-  (function(){
-    var RATE={"360":100000,"480":150000,"720":325000,"1080":600000,best:600000};
-    window.__lastTracks=window.__lastTracks||[];
-    function sel(){return document.getElementById("quality-select");}
-    function field(){var s=sel();return document.getElementById("quality-field")||(s?s.parentElement:null);}
-    function hint(){return document.getElementById("quality-hint");}
-    function durTotal(){var t=0;(window.__lastTracks||[]).forEach(function(x){t+=(x.durationMs||x.duration_ms||0)/1000;});return t;}
-    function isVideo(){var b=document.querySelector('[data-media-mode="video"]');return !!b&&b.classList.contains("is-active");}
-    function setText(el,txt){if(el&&el.textContent!==txt)el.textContent=txt;}
-    function setDisplay(el,d){if(el&&el.style.display!==d)el.style.display=d;}
-    function refreshTotal(){
-      var s=sel();if(!s)return;var n=(window.__lastTracks||[]).length;
-      if(!n){setText(hint(),"Select tracks to see sizes.");return;}
-      var mb=((durTotal()*(RATE[s.value]||RATE.best))/1048576).toFixed(1);
-      setText(hint(),n+" track(s) · ≈ "+mb+" MB total at "+(s.value==="best"?"1080p":s.value+"p"));
-    }
-    function apply(){
-      var f=field(),s=sel();if(!f||!s)return;
-      var video=isVideo(),has=(window.__lastTracks||[]).length>0;
-      setDisplay(f,video?"":"none");
-      if(s){s.disabled=!has;if(!has)s.innerHTML='<option value="" disabled selected>Select quality</option>';}
-      if(video&&has)refreshTotal();
-    }
-    window.__applyQualityVisibility=apply;
-    (function hook(){
-      if(!window.__TAURI__||!window.__TAURI__.core){setTimeout(hook,50);return;}
-      var orig=window.__TAURI__.core.invoke.bind(window.__TAURI__.core);
-      window.__TAURI__.core.invoke=function(cmd,args){
-        if(cmd==="download_track"&&args&&typeof args==="object"&&isVideo()){var s=sel();if(s&&!s.disabled)args.quality=s.value;}
-        return orig(cmd,args).then(function(res){
-          if((cmd==="resolve_input"||cmd==="resolve_bulk_input"||cmd==="search_youtube")&&Array.isArray(res)&&res.length){
-            window.__lastTracks=res;
-            if(typeof window.populateQualityDropdown==="function")window.populateQualityDropdown(res[0]);
-            apply();
-          }
-          return res;
-        });
-      };
-    })();
-    document.addEventListener("click",function(){setTimeout(apply,0);},true);
-    document.addEventListener("change",function(){setTimeout(apply,0);},true);
-    apply();
-  })();
-  </script>
+  
   <script>
   (function boot(){
     if(!window.__TAURI__||!window.__TAURI__.event||!window.__TAURI__.event.listen){setTimeout(boot,100);return;}

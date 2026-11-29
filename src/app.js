@@ -177,6 +177,7 @@
     const isUrl = /^https?:\/\//i.test(query);
     container.innerHTML = `<div style="padding: 16px;">Searching...</div>`;
     container.hidden = false;
+    if (typeof populateQualityDropdown === "function") populateQualityDropdown(results);
     try {
       state.lastQuery = { type: isUrl ? "url" : "text", value: query };
       const results = isUrl
@@ -499,3 +500,15 @@ document.addEventListener("DOMContentLoaded", () => {
   const sel = document.getElementById("quality-select");
   if (sel && sel.parentElement) sel.parentElement.style.display = "none";
 });
+
+function updateQualityField() {
+  const box = document.getElementById("quality-field");
+  const sel = document.getElementById("quality-select");
+  if (!box || !sel) return;
+  const video = state.mediaMode === "video";
+  const has = (state.selectedTracks || []).length > 0;
+  box.style.display = video ? "" : "none";
+  if (!has) { sel.disabled = true; sel.innerHTML = '<option value="" disabled selected>Select quality</option>'; }
+  else { sel.disabled = false; }
+}
+window.updateQualityField = updateQualityField;

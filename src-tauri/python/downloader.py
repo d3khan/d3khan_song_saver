@@ -3,7 +3,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import yt_dlp
 from core import ffmpeg, formats, tagging, util
 from core.events import fail, pp_hook, progress_hook, success, warn
-from providers import resolve_download_target, youtube
+from providers import resolve_download_target, youtube, ytmusic
 
 def cmd_search(query, limit, mode="audio"):
     try:
