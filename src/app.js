@@ -279,14 +279,26 @@
         </div>
       `;
 
-      item.addEventListener("click", () => {
+      item.addEventListener("click", async () => {
+        // Visual highlight immediately
         Array.from(container.children).forEach((c) => { c.style.background = "transparent"; c.style.borderLeft = "none"; });
         item.style.background = "var(--surface-3)";
         item.style.borderLeft = "3px solid var(--accent)";
+
+        // Tentatively set selection
         if (bulk || isPlaylistSet) state.selectedTracks = results; else state.selectedTracks = [track];
         const input = $("url-input");
         if (input) input.value = `${track.title} - ${track.artist}`;
-        addLog(`Selected: ${track.title}`, "success");
+
+        // WAIT for sizes before logging success
+        const sizeOk = await populateQualityDropdown(state.selectedTracks);
+
+        if (sizeOk) {
+            addLog(`Selected: ${track.title}`, "success");
+        } else {
+            addLog(`Failed to select: ${track.title}`, "error");
+            state.selectedTracks = []; // Revert selection
+        }
         checkReady();
       });
 
@@ -465,34 +477,41 @@
   });
 })();
 // ---- dynamic quality dropdown: hidden until a track is found, shows size ----
-async function populateQualityDropdown(track) {
+async function populateQualityDropdown(tracks) {
   const sel = document.getElementById("quality-select");
-  if (!sel) return;
-  const box = sel.parentElement;
-  if (!track || !track.id) { if (box) box.style.display = "none"; return; }
+  const hint = document.getElementById("quality-hint");
+  if (!sel) return false;
+  const arr = Array.isArray(tracks) ? tracks : (tracks ? [tracks] : []);
+  if (!arr.length) {
+    sel.disabled = true;
+    sel.innerHTML = '<option value="" disabled selected>Select quality</option>';
+    return false;
+  }
+  sel.disabled = true;
   sel.innerHTML = '<option value="best">Checking sizes…</option>';
-  if (box) box.style.display = "";
+  const totalSec = arr.reduce((t,x)=>t+((x.durationMs||x.duration_ms||0)/1000),0);
+  const firstSec = ((arr[0].durationMs||arr[0].duration_ms||0)/1000) || 1;
+  const scale = Math.max(1, totalSec/firstSec);
   try {
-    const r = await window.__TAURI__.core.invoke("probe_size", { url: track.id, quality: "best" });
+    const r = await window.__TAURI__.core.invoke("probe_size", { url: arr[0].id, quality: "best" });
     const qs = (r && r.qualities) || [];
-    sel.disabled = false; sel.innerHTML = "";
+    sel.innerHTML = "";
     if (!qs.length) {
-      const o = document.createElement("option");
-      o.value = "best"; o.textContent = "Best (1080p, H.264)";
-      sel.appendChild(o);
+      const o=document.createElement("option"); o.value="best"; o.textContent="Best (1080p, H.264)"; sel.appendChild(o);
     }
-    qs.forEach((q) => {
-      const o = document.createElement("option");
-      o.value = String(q.height);
-      const mb = q.size_bytes ? (q.size_bytes / 1048576).toFixed(1) + " MB" : "size n/a";
-      o.textContent = q.height + "p · " + (q.vcodec || "") + " · " + mb;
-      sel.appendChild(o);
+    qs.forEach(q=>{
+      const o=document.createElement("option"); o.value=String(q.height);
+      const mb=((q.size_bytes||0)*scale/1048576).toFixed(1);
+      o.textContent=q.height+"p · "+(q.vcodec||"")+" · ≈"+mb+" MB"; sel.appendChild(o);
     });
-    const a = document.createElement("option");
-    a.value = "audio"; a.textContent = "Audio only (MP3)";
-    sel.appendChild(a);
-  } catch (e) {
-    sel.innerHTML = '<option value="best">Best (1080p, H.264)</option>';
+    if (hint) hint.textContent = arr.length+" track(s) · ≈"+((totalSec*600000/1048576)).toFixed(1)+" MB at best";
+    sel.disabled = false;
+    return true;
+  } catch(e) {
+    sel.innerHTML = '<option value="" disabled selected>Select quality</option>';
+    sel.disabled = true;
+    if (hint) hint.textContent = "Failed to fetch sizes.";
+    return false;
   }
 }
 window.populateQualityDropdown = populateQualityDropdown;
