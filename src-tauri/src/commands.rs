@@ -59,25 +59,28 @@ fn to_result(t: TrackMeta) -> TrackResult {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn resolve_input(app: AppHandle, input: String) -> Result<Vec<TrackResult>, String> {
-    let tracks = crate::resolver::resolve(&app, &input).await?;
+pub async fn resolve_input(app: AppHandle, input: String, media_mode: Option<String>) -> Result<Vec<TrackResult>, String> {
+    let mode = media_mode.unwrap_or_else(|| "audio".to_string());
+    let tracks = crate::resolver::resolve(&app, &input, &mode).await?;
     Ok(tracks.into_iter().map(to_result).collect())
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn resolve_bulk_input(app: AppHandle, inputs: Vec<String>) -> Result<Vec<TrackResult>, String> {
+pub async fn resolve_bulk_input(app: AppHandle, inputs: Vec<String>, media_mode: Option<String>) -> Result<Vec<TrackResult>, String> {
+    let mode = media_mode.unwrap_or_else(|| "audio".to_string());
     let mut all = Vec::new();
     for input in inputs {
         let t = input.trim();
         if t.is_empty() { continue; }
-        if let Ok(tracks) = crate::resolver::resolve(&app, t).await { all.extend(tracks); }
+        if let Ok(tracks) = crate::resolver::resolve(&app, t, &mode).await { all.extend(tracks); }
     }
     Ok(all.into_iter().map(to_result).collect())
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn search_youtube(app: AppHandle, query: String, limit: Option<u32>) -> Result<Vec<TrackResult>, String> {
-    let metas = crate::resolver::search(&app, &query, limit.unwrap_or(20)).await?;
+pub async fn search_youtube(app: AppHandle, query: String, limit: Option<u32>, media_mode: Option<String>) -> Result<Vec<TrackResult>, String> {
+    let mode = media_mode.unwrap_or_else(|| "audio".to_string());
+    let metas = crate::resolver::search(&app, &query, limit.unwrap_or(20), &mode).await?;
     Ok(metas.into_iter().map(to_result).collect())
 }
 

@@ -18,17 +18,17 @@ fn map_tracks(arr: &[Value]) -> Vec<TrackMeta> {
     }).collect()
 }
 
-pub async fn resolve(app: &AppHandle, input: &str) -> Result<Vec<TrackMeta>, String> {
-    let v = sidecar::call(app, "downloader", &["--resolve", input]).await?;
+pub async fn resolve(app: &AppHandle, input: &str, media_mode: &str) -> Result<Vec<TrackMeta>, String> {
+    let v = sidecar::call(app, "downloader", &["--resolve", input, media_mode]).await?;
     let arr = v["tracks"].as_array().cloned().unwrap_or_default();
     let mapped = map_tracks(&arr);
     if mapped.is_empty() { return Err("No tracks found for that input.".into()); }
     Ok(mapped)
 }
 
-pub async fn search(app: &AppHandle, query: &str, limit: u32) -> Result<Vec<TrackMeta>, String> {
+pub async fn search(app: &AppHandle, query: &str, limit: u32, media_mode: &str) -> Result<Vec<TrackMeta>, String> {
     let limit_str = limit.to_string();
-    let v = sidecar::call(app, "downloader", &["--search", query, limit_str.as_str()]).await?;
+    let v = sidecar::call(app, "downloader", &["--search", query, limit_str.as_str(), media_mode]).await?;
     let arr = v["tracks"].as_array().cloned().unwrap_or_default();
     Ok(map_tracks(&arr))
 }

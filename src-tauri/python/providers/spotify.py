@@ -87,3 +87,8 @@ class Spotify(Provider):
     def tracks(self, url): return tracks(url)[1]
 
 PROVIDER = Spotify()
+
+
+def tracks_with_meta(url):
+    """Returns (collection, tracks) — same as tracks() but explicit tuple."""
+    return tracks(url)

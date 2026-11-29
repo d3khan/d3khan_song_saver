@@ -5,8 +5,12 @@ from core import ffmpeg, formats, tagging, util
 from core.events import fail, pp_hook, progress_hook, success, warn
 from providers import resolve_media, youtube
 
-def cmd_search(query, limit):
-    try: success(tracks=youtube.search(query, limit))
+def cmd_search(query, limit, mode="audio"):
+    try:
+        if mode == "audio":
+            success(tracks=ytmusic.search(query, limit))
+        else:
+            success(tracks=youtube.search(query, limit))
     except Exception as e: fail(e)
 
 def cmd_playlist(url):
@@ -85,14 +89,19 @@ def download(query, out_base, ffmpeg_path, song="", artist="",
 def main():
     a = sys.argv[1:]
     if a and a[0] == "--search":
-        return cmd_search(a[1] if len(a) > 1 else "", int(a[2]) if len(a) > 2 else 20)
+        query = a[1] if len(a) > 1 else ""
+        limit = int(a[2]) if len(a) > 2 else 20
+        mode = a[3] if len(a) > 3 else "audio"
+        return cmd_search(query, limit, mode)
     if a and a[0] == "--playlist":
         return cmd_playlist(a[1] if len(a) > 1 else "")
     if a and a[0] == "--formats":
         return cmd_formats(a[1] if len(a) > 1 else "", a[2] if len(a) > 2 else "best")
     if a and a[0] == "--resolve":
         from providers import resolve_input
-        try: success(tracks=resolve_input(a[1] if len(a) > 1 else ""))
+        url = a[1] if len(a) > 1 else ""
+        mode = a[2] if len(a) > 2 else "audio"
+        try: success(tracks=resolve_input(url, mode))
         except Exception as e: fail(e)
         return
     if len(a) >= 3:

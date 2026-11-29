@@ -8,6 +8,7 @@
     mode: "download",
     mediaMode: "audio",
     isBulkRunning: false,
+    lastQuery: null,
   };
 
   let syncDeleteCountdown = null;
@@ -177,9 +178,10 @@
     container.innerHTML = `<div style="padding: 16px;">Searching...</div>`;
     container.hidden = false;
     try {
+      state.lastQuery = { type: isUrl ? "url" : "text", value: query };
       const results = isUrl
-        ? await window.__TAURI__.core.invoke("resolve_input", { input: query })
-        : await window.__TAURI__.core.invoke("search_youtube", { query, limit: 20 });
+        ? await window.__TAURI__.core.invoke("resolve_input", { input: query, mediaMode: state.mediaMode })
+        : await window.__TAURI__.core.invoke("search_youtube", { query, limit: 20, mediaMode: state.mediaMode });
       if (!results || results.length === 0) {
         container.innerHTML = `<div style="padding: 16px;">No results found.</div>`;
         addLog("No results found.", "warn");
@@ -206,7 +208,8 @@
     container.innerHTML = `<div style="padding: 16px;">Resolving ${links.length} links...</div>`;
     container.hidden = false;
     try {
-      const results = await window.__TAURI__.core.invoke("resolve_bulk_input", { inputs: links });
+      state.lastQuery = { type: "bulk", value: links };
+      const results = await window.__TAURI__.core.invoke("resolve_bulk_input", { inputs: links, mediaMode: state.mediaMode });
     if (Array.isArray(results) && results.length) populateQualityDropdown(results[0]);
     if (Array.isArray(results) && results.length) populateQualityDropdown(results[0]);
       if (!results || results.length === 0) {
