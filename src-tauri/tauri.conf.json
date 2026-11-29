@@ -32,6 +32,7 @@
     ],
     "externalBin": [
       "binaries/downloader",
+      "binaries/searcher",
       "binaries/spotify_meta",
       "binaries/d3khan-ffmpeg"
     ],
