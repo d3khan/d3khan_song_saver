@@ -7,8 +7,7 @@ fn map_tracks(arr: &[Value]) -> Vec<TrackMeta> {
     arr.iter().map(|t| TrackMeta {
         id: t["id"].as_str().unwrap_or("").to_string(),
         title: t["title"].as_str().unwrap_or("Unknown Title").to_string(),
-        artists: t["artists"].as_array().unwrap_or(&vec![]).iter()
-            .filter_map(|a| a.as_str().map(String::from)).collect(),
+        artists: t["artists"].as_array().unwrap_or(&vec![]).iter().filter_map(|a| a.as_str().map(String::from)).collect(),
         cover_url: t["cover_url"].as_str().map(String::from),
         duration_ms: t["duration_ms"].as_u64().unwrap_or(0),
         track_number: t["track_number"].as_u64().unwrap_or(0) as u32,

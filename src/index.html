@@ -52,18 +52,11 @@
             <label class="mode-card" for="mode-download"><input type="radio" name="job-mode" id="mode-download" value="download" class="sr-only" /><span class="mode-name">Download</span><span class="mode-desc">Fetch new files and save playlist state for a later sync — no comparisons or deletions.</span></label>
             <label class="mode-card is-selected" id="mode-sync-card" for="mode-sync"><input type="radio" name="job-mode" id="mode-sync" value="sync" class="sr-only" checked /><span class="mode-name">Sync <span class="mode-flag">recommended</span></span><span class="mode-desc">Update a playlist folder — skip existing files, review removals.</span></label>
           </div>
-          <div class="field" style="margin-top:12px;">
-            <span class="field-label">Media</span>
-            <div class="seg" id="media-mode-seg">
-              <button type="button" class="seg-btn is-active" data-media-mode="audio">Audio (MP3)</button>
-              <button type="button" class="seg-btn" data-media-mode="video">Video (MP4)</button>
-            </div>
-          </div>
-        </div>
-        <div class="what-happens" id="what-happens"><span class="wa-label">What happens</span><p class="wa-text" id="what-happens-text"></p></div>
-        <div class="field" id="quality-field" style="margin-top:12px;display:none;">
+          <div class="field" id="quality-field" style="margin-top:12px;display:none;">
           <span class="field-label">Video quality</span>
-          <select id="quality-select" class="text-input" disabled><option value="" disabled selected>Select quality</option></select>
+          <select id="quality-select" class="text-input" disabled>
+            <option value="" disabled selected>Select quality</option>
+          </select>
           <p class="field-note" id="quality-hint"></p>
         </div>
         <div class="actions"><button type="button" id="start-btn" class="btn primary" disabled>Start sync</button><button type="button" id="cancel-btn" class="btn danger-ghost" hidden>Cancel job</button></div>
