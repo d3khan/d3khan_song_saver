@@ -3,7 +3,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import yt_dlp
 from core import ffmpeg, formats, tagging, util
 from core.events import fail, pp_hook, progress_hook, success, warn
-from providers import resolve_media, youtube
+from providers import resolve_download_target, youtube
 
 def cmd_search(query, limit, mode="audio"):
     try:
@@ -49,7 +49,7 @@ def download(query, out_base, ffmpeg_path, song="", artist="",
     media_mode = (media_mode or "audio").lower()
     is_video = media_mode == "video"
     duration_s = duration_ms / 1000.0 if duration_ms else None
-    target, is_direct = resolve_media(query, song, artist, media_mode, duration_s)
+    target, is_direct = resolve_download_target(query, song, artist, media_mode, duration_s)
     opts = {"noplaylist": True, "writethumbnail": True, "convert_thumbnails": "jpg",
             "outtmpl": util.safe_outtmpl(out_base), "quiet": True, "noprogress": True,
             "socket_timeout": 30, "retries": 10, "force_ipv4": True, "nopart": True,
