@@ -462,7 +462,7 @@ async function populateQualityDropdown(track) {
   try {
     const r = await window.__TAURI__.core.invoke("probe_size", { url: track.id, quality: "best" });
     const qs = (r && r.qualities) || [];
-    sel.innerHTML = "";
+    sel.disabled = false; sel.innerHTML = "";
     if (!qs.length) {
       const o = document.createElement("option");
       o.value = "best"; o.textContent = "Best (1080p, H.264)";
