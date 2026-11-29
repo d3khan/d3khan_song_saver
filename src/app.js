@@ -8,7 +8,6 @@
     mode: "download",
     mediaMode: "audio",
     isBulkRunning: false,
-    lastQuery: null,
   };
 
   let syncDeleteCountdown = null;
@@ -42,13 +41,10 @@
       if (barFill) { barFill.style.width = `${percent}%`; barFill.classList.remove("is-indeterminate"); }
       const progressTitle = $("progress-title");
       if (progressTitle) progressTitle.textContent = status;
-      if (status.includes("Waiting")) addLog(status, "info");
-      if (status.includes("Starting")) addLog(status, "info");
+      if (status.includes("Waiting") || status.includes("Starting")) addLog(status, "info");
       if (status.includes("Retrying")) addLog(status, "warn");
-      if (status.includes("Skipped")) addLog(status, "info");
-      if (status.includes("Tagging")) addLog(status, "info");
-      if (status.includes("Finished")) addLog(status, "success");
-      if (status.includes("All done")) addLog(status, "success");
+      if (status.includes("Skipped") || status.includes("Tagging")) addLog(status, "info");
+      if (status.includes("Finished") || status.includes("All done")) addLog(status, "success");
     });
 
     window.__TAURI__.event.listen("download-bytes", (event) => {
@@ -58,17 +54,11 @@
       if (el) el.textContent = `${p.title || "Downloading"} — ${mb(p.downloaded)} / ${mb(p.total)} MB (${p.percent || 0}%)`;
     });
 
-    window.__TAURI__.event.listen("download-error", (event) => {
-      addLog(event.payload.error, "error");
-    });
-
-    window.__TAURI__.event.listen("download-log", (event) => {
-      addLog(event.payload.message, "warn");
-    });
+    window.__TAURI__.event.listen("download-error", (event) => addLog(event.payload.error, "error"));
+    window.__TAURI__.event.listen("download-log", (event) => addLog(event.payload.message, "warn"));
 
     window.__TAURI__.event.listen("batch-paused", (event) => {
-      const message = (event.payload && event.payload.message) ||
-        "YouTube is asking for verification. Watch a short video, then click Continue.";
+      const message = (event.payload && event.payload.message) || "YouTube is asking for verification.";
       const modal = document.getElementById("batch-pause-modal");
       const msgEl = document.getElementById("batch-pause-msg");
       if (msgEl) msgEl.textContent = message;
@@ -128,7 +118,13 @@
     if (!state.isTauri) return;
     try {
       await window.__TAURI__.core.invoke("save_settings", {
-        settings: { source: "none", outputDir: state.folder || null, mediaMode: state.mediaMode, quality: (document.getElementById("quality-select")?.value || "best"), overwrite: state.mode === "download" },
+        settings: { 
+          source: "none", 
+          outputDir: state.folder || null, 
+          mediaMode: state.mediaMode, 
+          quality: (document.getElementById("quality-select")?.value || "best"), 
+          overwrite: state.mode === "download" 
+        },
       });
     } catch (e) { console.warn("save_settings failed", e); }
   }
@@ -177,12 +173,11 @@
     const isUrl = /^https?:\/\//i.test(query);
     container.innerHTML = `<div style="padding: 16px;">Searching...</div>`;
     container.hidden = false;
-    if (typeof populateQualityDropdown === "function") populateQualityDropdown(results);
     try {
-      state.lastQuery = { type: isUrl ? "url" : "text", value: query };
       const results = isUrl
-        ? await window.__TAURI__.core.invoke("resolve_input", { input: query, mediaMode: state.mediaMode })
-        : await window.__TAURI__.core.invoke("search_youtube", { query, limit: 20, mediaMode: state.mediaMode });
+        ? await window.__TAURI__.core.invoke("resolve_input", { input: query })
+        : await window.__TAURI__.core.invoke("search_youtube", { query, limit: 20 });
+        
       if (!results || results.length === 0) {
         container.innerHTML = `<div style="padding: 16px;">No results found.</div>`;
         addLog("No results found.", "warn");
@@ -190,6 +185,9 @@
       }
       addLog(`Found ${results.length} matches.`, "success");
       renderResults(results);
+      if (results.length > 0) {
+        window.populateQualityDropdown(results[0]);
+      }
       return results;
     } catch (e) {
       container.innerHTML = `<div style="padding: 16px;">Search error: ${e}</div>`;
@@ -209,10 +207,7 @@
     container.innerHTML = `<div style="padding: 16px;">Resolving ${links.length} links...</div>`;
     container.hidden = false;
     try {
-      state.lastQuery = { type: "bulk", value: links };
-      const results = await window.__TAURI__.core.invoke("resolve_bulk_input", { inputs: links, mediaMode: state.mediaMode });
-    if (Array.isArray(results) && results.length) populateQualityDropdown(results[0]);
-    if (Array.isArray(results) && results.length) populateQualityDropdown(results[0]);
+      const results = await window.__TAURI__.core.invoke("resolve_bulk_input", { inputs: links });
       if (!results || results.length === 0) {
         container.innerHTML = `<div style="padding: 16px;">No results found.</div>`;
         addLog("No results found for bulk links.", "warn");
@@ -220,6 +215,9 @@
       }
       addLog(`Found ${results.length} total tracks across all links.`, "success");
       renderResults(results);
+      if (results.length > 0) {
+        window.populateQualityDropdown(results[0]);
+      }
       return results;
     } catch (e) {
       container.innerHTML = `<div style="padding: 16px;">Error: ${e}</div>`;
@@ -252,20 +250,11 @@
     results.forEach((track) => {
       const item = document.createElement("div");
       item.className = "search-result-item";
-      item.style.display = "flex";
-      item.style.alignItems = "center";
-      item.style.gap = "12px";
-      item.style.padding = "10px 12px";
-      item.style.cursor = "pointer";
-      item.style.borderBottom = "1px solid var(--border)";
+      item.style.cssText = "display:flex;align-items:center;gap:12px;padding:10px 12px;cursor:pointer;border-bottom:1px solid var(--border);";
 
-      const imgSrc = track.coverUrl ||
-        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 24 24' fill='none' stroke='%23666' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 18V5l12-2v13'%3E%3C/path%3E%3Ccircle cx='6' cy='18' r='3'%3E%3C/circle%3E%3Ccircle cx='18' cy='16' r='3'%3E%3C/circle%3E%3C/svg%3E";
+      const imgSrc = track.coverUrl || "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 24 24' fill='none' stroke='%23666' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 18V5l12-2v13'%3E%3C/path%3E%3Ccircle cx='6' cy='18' r='3'%3E%3C/circle%3E%3Ccircle cx='18' cy='16' r='3'%3E%3C/circle%3E%3C/svg%3E";
 
-      const dur = track.durationMs
-        ? `${Math.floor(track.durationMs / 60000)}:${String(Math.floor((track.durationMs % 60000) / 1000)).padStart(2, "0")}`
-        : "";
-
+      const dur = track.durationMs ? `${Math.floor(track.durationMs / 60000)}:${String(Math.floor((track.durationMs % 60000) / 1000)).padStart(2, "0")}` : "";
       const metaParts = [track.artist];
       if (track.year) metaParts.push(track.year);
       if (dur) metaParts.push(dur);
@@ -279,26 +268,17 @@
         </div>
       `;
 
-      item.addEventListener("click", async () => {
-        // Visual highlight immediately
+      item.addEventListener("click", () => {
         Array.from(container.children).forEach((c) => { c.style.background = "transparent"; c.style.borderLeft = "none"; });
         item.style.background = "var(--surface-3)";
         item.style.borderLeft = "3px solid var(--accent)";
-
-        // Tentatively set selection
         if (bulk || isPlaylistSet) state.selectedTracks = results; else state.selectedTracks = [track];
         const input = $("url-input");
         if (input) input.value = `${track.title} - ${track.artist}`;
-
-        // WAIT for sizes before logging success
-        const sizeOk = await populateQualityDropdown(state.selectedTracks);
-
-        if (sizeOk) {
-            addLog(`Selected: ${track.title}`, "success");
-        } else {
-            addLog(`Failed to select: ${track.title}`, "error");
-            state.selectedTracks = []; // Revert selection
-        }
+        addLog(`Selected: ${track.title}`, "success");
+        
+        // Re-populate quality dropdown based on new track selection
+        window.populateQualityDropdown(state.selectedTracks[0]);
         checkReady();
       });
 
@@ -347,16 +327,29 @@
     document.querySelectorAll("[data-media-mode]").forEach((btn) => {
       btn.classList.toggle("is-active", btn.dataset.mediaMode === state.mediaMode);
     });
-    persistSettings();
 
-    // Re-search if we have an active query (mode-specific results)
-    if (state.lastQuery) {
-      if (state.lastQuery.type === "bulk") {
-        resolveBulk();
-      } else if (state.lastQuery.type === "url" || state.lastQuery.type === "text") {
-        resolveSingle(state.lastQuery.value);
+    // Update label text
+    const qualityLabel = document.getElementById("quality-label");
+    if (qualityLabel) {
+      qualityLabel.textContent = state.mediaMode === "video" ? "Video quality" : "Audio quality";
+    }
+
+    // Toggle visibility
+    const qualityField = document.getElementById("quality-select")?.parentElement;
+    if (qualityField) {
+      if (state.selectedTracks.length > 0) {
+        qualityField.style.display = "";
+      } else {
+        qualityField.style.display = "none";
       }
     }
+
+    // Refresh dropdown options based on the new mode
+    if (state.selectedTracks.length > 0) {
+      window.populateQualityDropdown(state.selectedTracks[0]);
+    }
+    
+    persistSettings();
   }
 
   function checkReady() {
@@ -368,11 +361,9 @@
   async function startJob() {
     if (!state.folder) return addLog("Choose an output folder first.", "error");
 
-    // Resolve first if nothing selected yet (search-on-start behavior)
     if (state.selectedTracks.length === 0) {
-      if (isBulkMode()) {
-        await resolveBulk();
-      } else {
+      if (isBulkMode()) { await resolveBulk(); } 
+      else {
         const input = $("url-input");
         const query = input ? input.value.trim() : "";
         if (!query) return addLog("Search for and pick a song first.", "error");
@@ -380,9 +371,7 @@
       }
     }
 
-    if (state.selectedTracks.length === 0) {
-      return addLog("Search for and pick a song first.", "error");
-    }
+    if (state.selectedTracks.length === 0) return addLog("Search for and pick a song first.", "error");
 
     const btn = $("start-btn");
     if (btn) { btn.disabled = true; btn.textContent = "Processing..."; }
@@ -421,15 +410,76 @@
     pendingDeletionStatePath = "";
   }
 
+  // ---- dynamic quality dropdown logic ----
+  async function populateQualityDropdown(track) {
+    const sel = document.getElementById("quality-select");
+    if (!sel) return;
+    const box = sel.parentElement;
+    if (!track) { 
+      if (box) box.style.display = "none"; 
+      return; 
+    }
+    if (box) box.style.display = "";
+
+    sel.innerHTML = "";
+
+    if (state.mediaMode === "audio") {
+      // AUDIO MODE: Show bitrates and approximate file sizes
+      const durationMs = track.durationMs || track.duration_ms || 0;
+      const durationS = durationMs / 1000;
+      
+      const bitrates = [128, 192, 320];
+      bitrates.forEach((b) => {
+        const o = document.createElement("option");
+        o.value = String(b);
+        
+        // Size = (bitrate in kbps * 125 bytes) * duration in seconds
+        let sizeStr = "size n/a";
+        if (durationS > 0) {
+          const sizeBytes = (b * 125) * durationS;
+          sizeStr = (sizeBytes / 1048576).toFixed(1) + " MB";
+        }
+        
+        o.textContent = `${b} kbps MP3 · ~${sizeStr}`;
+        sel.appendChild(o);
+      });
+    } else {
+      // VIDEO MODE: Show resolutions, codecs, and sizes
+      sel.innerHTML = '<option value="best">Checking sizes…</option>';
+      
+      try {
+        const r = await window.__TAURI__.core.invoke("probe_size", { url: track.id, quality: "best" });
+        const qs = (r && r.qualities) || [];
+        sel.innerHTML = "";
+        
+        if (!qs.length) {
+          const o = document.createElement("option");
+          o.value = "best"; 
+          o.textContent = "Best (1080p, H.264)";
+          sel.appendChild(o);
+        }
+        
+        qs.forEach((q) => {
+          const o = document.createElement("option");
+          o.value = String(q.height);
+          const mb = q.size_bytes ? (q.size_bytes / 1048576).toFixed(1) + " MB" : "size n/a";
+          o.textContent = q.height + "p · " + (q.vcodec || "h264") + " · " + mb;
+          sel.appendChild(o);
+        });
+      } catch (e) {
+        console.warn("probe_size failed:", e);
+        sel.innerHTML = '<option value="best">Best (1080p, H.264)</option>';
+      }
+    }
+  }
+  window.populateQualityDropdown = populateQualityDropdown;
+
   document.addEventListener("DOMContentLoaded", () => {
     $("browse-btn")?.addEventListener("click", browseFolder);
     $("start-btn")?.addEventListener("click", startJob);
     $("find-btn")?.addEventListener("click", triggerSearch);
 
-    $("url-input")?.addEventListener("keypress", (e) => {
-      if (e.key === "Enter") triggerSearch();
-    });
-
+    $("url-input")?.addEventListener("keypress", (e) => { if (e.key === "Enter") triggerSearch(); });
     $("mode-download")?.addEventListener("change", setMode);
     $("mode-sync")?.addEventListener("change", setMode);
 
@@ -445,8 +495,7 @@
       const input = $("url-input");
       const results = $("search-results");
       const findBtn = $("find-btn");
-      if (input && results && findBtn &&
-        !input.contains(e.target) && !results.contains(e.target) && !findBtn.contains(e.target)) {
+      if (input && results && findBtn && !input.contains(e.target) && !results.contains(e.target) && !findBtn.contains(e.target)) {
         hideResults();
       }
     });
@@ -466,68 +515,14 @@
     document.getElementById("sync-delete-confirm-btn")?.addEventListener("click", async () => {
       if (pendingDeletionFiles.length === 0) return;
       try {
-        await window.__TAURI__.core.invoke("delete_orphaned_files", {
-          files: pendingDeletionFiles,
-          statePath: pendingDeletionStatePath,
-        });
+        await window.__TAURI__.core.invoke("delete_orphaned_files", { files: pendingDeletionFiles, statePath: pendingDeletionStatePath });
         addLog(`Sync: Deleted ${pendingDeletionFiles.length} old file(s).`, "success");
       } catch (e) { addLog("Sync deletion failed: " + e, "error"); }
       closeSyncDeleteModal();
     });
+    
+    // Initial hide of quality dropdown
+    const sel = document.getElementById("quality-select");
+    if (sel && sel.parentElement) sel.parentElement.style.display = "none";
   });
 })();
-// ---- dynamic quality dropdown: hidden until a track is found, shows size ----
-async function populateQualityDropdown(tracks) {
-  const sel = document.getElementById("quality-select");
-  const hint = document.getElementById("quality-hint");
-  if (!sel) return false;
-  const arr = Array.isArray(tracks) ? tracks : (tracks ? [tracks] : []);
-  if (!arr.length) {
-    sel.disabled = true;
-    sel.innerHTML = '<option value="" disabled selected>Select quality</option>';
-    return false;
-  }
-  sel.disabled = true;
-  sel.innerHTML = '<option value="best">Checking sizes…</option>';
-  const totalSec = arr.reduce((t,x)=>t+((x.durationMs||x.duration_ms||0)/1000),0);
-  const firstSec = ((arr[0].durationMs||arr[0].duration_ms||0)/1000) || 1;
-  const scale = Math.max(1, totalSec/firstSec);
-  try {
-    const r = await window.__TAURI__.core.invoke("probe_size", { url: arr[0].id, quality: "best" });
-    const qs = (r && r.qualities) || [];
-    sel.innerHTML = "";
-    if (!qs.length) {
-      const o=document.createElement("option"); o.value="best"; o.textContent="Best (1080p, H.264)"; sel.appendChild(o);
-    }
-    qs.forEach(q=>{
-      const o=document.createElement("option"); o.value=String(q.height);
-      const mb=((q.size_bytes||0)*scale/1048576).toFixed(1);
-      o.textContent=q.height+"p · "+(q.vcodec||"")+" · ≈"+mb+" MB"; sel.appendChild(o);
-    });
-    if (hint) hint.textContent = arr.length+" track(s) · ≈"+((totalSec*600000/1048576)).toFixed(1)+" MB at best";
-    sel.disabled = false;
-    return true;
-  } catch(e) {
-    sel.innerHTML = '<option value="" disabled selected>Select quality</option>';
-    sel.disabled = true;
-    if (hint) hint.textContent = "Failed to fetch sizes.";
-    return false;
-  }
-}
-window.populateQualityDropdown = populateQualityDropdown;
-document.addEventListener("DOMContentLoaded", () => {
-  const sel = document.getElementById("quality-select");
-  if (sel && sel.parentElement) sel.parentElement.style.display = "none";
-});
-
-function updateQualityField() {
-  const box = document.getElementById("quality-field");
-  const sel = document.getElementById("quality-select");
-  if (!box || !sel) return;
-  const video = state.mediaMode === "video";
-  const has = (state.selectedTracks || []).length > 0;
-  box.style.display = video ? "" : "none";
-  if (!has) { sel.disabled = true; sel.innerHTML = '<option value="" disabled selected>Select quality</option>'; }
-  else { sel.disabled = false; }
-}
-window.updateQualityField = updateQualityField;
