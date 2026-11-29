@@ -335,6 +335,15 @@
       btn.classList.toggle("is-active", btn.dataset.mediaMode === state.mediaMode);
     });
     persistSettings();
+
+    // Re-search if we have an active query (mode-specific results)
+    if (state.lastQuery) {
+      if (state.lastQuery.type === "bulk") {
+        resolveBulk();
+      } else if (state.lastQuery.type === "url" || state.lastQuery.type === "text") {
+        resolveSingle(state.lastQuery.value);
+      }
+    }
   }
 
   function checkReady() {
