@@ -87,7 +87,7 @@ pub async fn search_youtube(app: AppHandle, query: String, limit: Option<u32>, m
 #[tauri::command(rename_all = "camelCase")]
 pub async fn probe_size(app: AppHandle, url: String, quality: Option<String>) -> Result<serde_json::Value, String> {
     let q = quality.unwrap_or_else(|| "best".to_string());
-    crate::sidecar::call(&app, "searcher", &["--formats", url.as_str(), q.as_str()]).await
+    crate::sidecar::call(&app, "downloader", &["--formats", url.as_str(), q.as_str()]).await
 }
 
 #[tauri::command(rename_all = "camelCase")]

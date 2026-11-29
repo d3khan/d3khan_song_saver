@@ -1,4 +1,5 @@
 from core.events import warn
+from .base import make_track
 try:
     from ytmusicapi import YTMusic
     AVAILABLE = True
