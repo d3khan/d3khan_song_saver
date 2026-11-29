@@ -6,28 +6,27 @@
   <title>d3khan song saver</title>
   <link rel="stylesheet" href="./styles.css" />
   <style>
-    /* Fix for unreadable greyed-out dropdown text */
+    /* Aggressive fixes for Intel GMA 4500MHD rendering issues */
+    select, option {
+      background-color: #1e1e1e !important;
+      color: #ffffff !important;
+      border: 1px solid #555 !important;
+    }
     #quality-select {
-      background-color: var(--surface-3, #2a2a2a) !important;
-      color: var(--text, #ffffff) !important;
-      border: 1px solid var(--border, #444) !important;
-      border-radius: 6px;
-      padding: 10px;
-      width: 100%;
-      font-size: 14px;
-      cursor: pointer;
-      outline: none;
+      padding: 10px !important;
+      border-radius: 6px !important;
+      font-size: 14px !important;
+      width: 100% !important;
+      cursor: pointer !important;
+      -webkit-appearance: menulist !important;
+      appearance: menulist !important;
     }
     #quality-select:focus {
-      border-color: var(--accent, #e0a458) !important;
-    }
-    #quality-select option {
-      background-color: #1e1e1e;
-      color: #ffffff;
+      outline: 2px solid #e0a458 !important;
     }
     #quality-select:disabled {
-      opacity: 0.7;
-      cursor: not-allowed;
+      opacity: 0.6;
+      cursor: not-allowed !important;
     }
   </style>
 </head>
@@ -119,11 +118,10 @@
           <p class="wa-text" id="what-happens-text"></p>
         </div>
 
-        <!-- Changed to dynamic ID for the label -->
         <div class="field" style="margin-top: 12px;">
           <span class="field-label" id="quality-label">Quality</span>
-          <select id="quality-select" class="text-input">
-            <option value="best">Best</option>
+          <select id="quality-select" class="text-input" disabled>
+            <option value="">Select quality...</option>
           </select>
         </div>
 

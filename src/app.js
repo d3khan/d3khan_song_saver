@@ -122,7 +122,7 @@
           source: "none", 
           outputDir: state.folder || null, 
           mediaMode: state.mediaMode, 
-          quality: (document.getElementById("quality-select")?.value || "best"), 
+          quality: (document.getElementById("quality-select")?.value || ""), 
           overwrite: state.mode === "download" 
         },
       });
@@ -171,12 +171,20 @@
     const container = $("search-results");
     if (!container) return [];
     const isUrl = /^https?:\/\//i.test(query);
+    
+    let finalQuery = query;
+    // User Request: If it is a URL, append the suffix. If text, leave it exactly as typed.
+    if (isUrl) {
+      finalQuery = query + (state.mediaMode === "video" ? " music video" : " official audio");
+    }
+
     container.innerHTML = `<div style="padding: 16px;">Searching...</div>`;
     container.hidden = false;
     try {
-      const results = isUrl
-        ? await window.__TAURI__.core.invoke("resolve_input", { input: query })
-        : await window.__TAURI__.core.invoke("search_youtube", { query, limit: 20 });
+      const results = await window.__TAURI__.core.invoke("resolve_input", { 
+        input: finalQuery, 
+        mode: state.mediaMode 
+      });
         
       if (!results || results.length === 0) {
         container.innerHTML = `<div style="padding: 16px;">No results found.</div>`;
@@ -203,11 +211,20 @@
     const rawText = textarea.value.trim();
     if (!rawText) return [];
     const links = rawText.split("\n").map((l) => l.trim()).filter((l) => l !== "");
-    addLog(`Resolving ${links.length} bulk links...`, "info");
-    container.innerHTML = `<div style="padding: 16px;">Resolving ${links.length} links...</div>`;
+    
+    // User Request: If it is a URL, append the suffix. If text, leave it exactly as typed.
+    const processedLinks = links.map(link => {
+      if (/^https?:\/\//i.test(link)) {
+        return link + (state.mediaMode === "video" ? " music video" : " official audio");
+      }
+      return link; 
+    });
+
+    addLog(`Resolving ${processedLinks.length} bulk links...`, "info");
+    container.innerHTML = `<div style="padding: 16px;">Resolving ${processedLinks.length} links...</div>`;
     container.hidden = false;
     try {
-      const results = await window.__TAURI__.core.invoke("resolve_bulk_input", { inputs: links });
+      const results = await window.__TAURI__.core.invoke("resolve_bulk_input", { inputs: processedLinks });
       if (!results || results.length === 0) {
         container.innerHTML = `<div style="padding: 16px;">No results found.</div>`;
         addLog("No results found for bulk links.", "warn");
@@ -277,7 +294,6 @@
         if (input) input.value = `${track.title} - ${track.artist}`;
         addLog(`Selected: ${track.title}`, "success");
         
-        // Re-populate quality dropdown based on new track selection
         window.populateQualityDropdown(state.selectedTracks[0]);
         checkReady();
       });
@@ -328,13 +344,11 @@
       btn.classList.toggle("is-active", btn.dataset.mediaMode === state.mediaMode);
     });
 
-    // Update label text
     const qualityLabel = document.getElementById("quality-label");
     if (qualityLabel) {
       qualityLabel.textContent = state.mediaMode === "video" ? "Video quality" : "Audio quality";
     }
 
-    // Toggle visibility
     const qualityField = document.getElementById("quality-select")?.parentElement;
     if (qualityField) {
       if (state.selectedTracks.length > 0) {
@@ -344,7 +358,6 @@
       }
     }
 
-    // Refresh dropdown options based on the new mode
     if (state.selectedTracks.length > 0) {
       window.populateQualityDropdown(state.selectedTracks[0]);
     }
@@ -354,8 +367,10 @@
 
   function checkReady() {
     const startBtn = $("start-btn");
-    if (!startBtn) return;
-    startBtn.disabled = !(state.folder && state.selectedTracks.length > 0);
+    const sel = document.getElementById("quality-select");
+    if (!startBtn || !sel) return;
+    const hasQuality = sel.value && sel.value !== "";
+    startBtn.disabled = !(state.folder && state.selectedTracks.length > 0 && hasQuality);
   }
 
   async function startJob() {
@@ -372,6 +387,9 @@
     }
 
     if (state.selectedTracks.length === 0) return addLog("Search for and pick a song first.", "error");
+    
+    const selectedQuality = document.getElementById("quality-select")?.value;
+    if (!selectedQuality) return addLog("Please select a quality first.", "error");
 
     const btn = $("start-btn");
     if (btn) { btn.disabled = true; btn.textContent = "Processing..."; }
@@ -392,6 +410,7 @@
         outputDir: state.folder,
         mode: state.mode,
         mediaMode: state.mediaMode,
+        quality: selectedQuality
       });
       if (pill && pillText) { pill.dataset.status = "done"; pillText.textContent = "Done"; }
     } catch (e) {
@@ -410,7 +429,6 @@
     pendingDeletionStatePath = "";
   }
 
-  // ---- dynamic quality dropdown logic ----
   async function populateQualityDropdown(track) {
     const sel = document.getElementById("quality-select");
     if (!sel) return;
@@ -421,56 +439,51 @@
     }
     if (box) box.style.display = "";
 
-    sel.innerHTML = "";
-
-    if (state.mediaMode === "audio") {
-      // AUDIO MODE: Show bitrates and approximate file sizes
-      const durationMs = track.durationMs || track.duration_ms || 0;
-      const durationS = durationMs / 1000;
+    sel.innerHTML = '<option value="">Checking sizes...</option>';
+    sel.disabled = true;
+    
+    try {
+      // Tauri command routes this to searcher.py --formats
+      const r = await window.__TAURI__.core.invoke("probe_size", { url: track.id, quality: "best" });
+      const qs = (r && r.qualities) || [];
       
-      const bitrates = [128, 192, 320];
-      bitrates.forEach((b) => {
-        const o = document.createElement("option");
-        o.value = String(b);
-        
-        // Size = (bitrate in kbps * 125 bytes) * duration in seconds
-        let sizeStr = "size n/a";
-        if (durationS > 0) {
-          const sizeBytes = (b * 125) * durationS;
-          sizeStr = (sizeBytes / 1048576).toFixed(1) + " MB";
+      sel.innerHTML = '<option value="">Select quality...</option>';
+      
+      const filteredQs = qs.filter(q => {
+        if (state.mediaMode === "audio") {
+          return q.type === "audio" || (!q.height && (q.vcodec === "none" || !q.vcodec));
         }
-        
-        o.textContent = `${b} kbps MP3 · ~${sizeStr}`;
-        sel.appendChild(o);
+        return q.type === "video" || (q.height > 0);
       });
-    } else {
-      // VIDEO MODE: Show resolutions, codecs, and sizes
-      sel.innerHTML = '<option value="best">Checking sizes…</option>';
-      
-      try {
-        const r = await window.__TAURI__.core.invoke("probe_size", { url: track.id, quality: "best" });
-        const qs = (r && r.qualities) || [];
-        sel.innerHTML = "";
-        
-        if (!qs.length) {
+
+      if (!filteredQs.length) {
+        const o = document.createElement("option");
+        o.value = "best"; 
+        o.textContent = state.mediaMode === "video" ? "Best available video" : "Best available audio";
+        sel.appendChild(o);
+      } else {
+        filteredQs.forEach((q) => {
           const o = document.createElement("option");
-          o.value = "best"; 
-          o.textContent = "Best (1080p, H.264)";
-          sel.appendChild(o);
-        }
-        
-        qs.forEach((q) => {
-          const o = document.createElement("option");
-          o.value = String(q.height);
           const mb = q.size_bytes ? (q.size_bytes / 1048576).toFixed(1) + " MB" : "size n/a";
-          o.textContent = q.height + "p · " + (q.vcodec || "h264") + " · " + mb;
+          
+          if (state.mediaMode === "audio") {
+            o.value = String(q.abr || "best");
+            o.textContent = `${q.abr || 128} kbps · ${q.ext || 'm4a'} · ${mb}`;
+          } else {
+            o.value = String(q.height);
+            o.textContent = `${q.height}p · ${q.vcodec || 'h264'} · ${mb}`;
+          }
           sel.appendChild(o);
         });
-      } catch (e) {
-        console.warn("probe_size failed:", e);
-        sel.innerHTML = '<option value="best">Best (1080p, H.264)</option>';
       }
+    } catch (e) {
+      console.warn("probe_size failed:", e);
+      sel.innerHTML = '<option value="best">Best available</option>';
     }
+    
+    sel.disabled = false;
+    sel.addEventListener("change", checkReady);
+    checkReady();
   }
   window.populateQualityDropdown = populateQualityDropdown;
 
@@ -521,7 +534,6 @@
       closeSyncDeleteModal();
     });
     
-    // Initial hide of quality dropdown
     const sel = document.getElementById("quality-select");
     if (sel && sel.parentElement) sel.parentElement.style.display = "none";
   });

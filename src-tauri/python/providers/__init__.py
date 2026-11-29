@@ -1,15 +1,10 @@
-"""Provider registry.
-
-Explicit imports (not dynamic discovery) so PyInstaller bundles every module.
-Adding a source = new file + one import + one REGISTRY entry.
-"""
+"""Provider registry."""
 from .base import Provider, make_track
 from . import youtube, ytmusic, spotify
 
 REGISTRY = [
     youtube.PROVIDER,
     spotify.PROVIDER,
-    # deezer.PROVIDER, soundcloud.PROVIDER, audiomack.PROVIDER, boomplay.PROVIDER
 ]
 
 def find(url):
@@ -19,10 +14,18 @@ def find(url):
     return None
 
 def resolve_input(url, mode="audio"):
-    p = find(url)
+    q = url.strip()
+    # If a URL has a suffix appended (e.g. "https://... official audio"), strip it for parsing
+    if q.startswith("http"):
+        q = q.split(" ")[0]
+        
+    p = find(q)
     if p is not None:
-        return p.tracks(url)
-    return youtube.search(url, 10)
+        return p.tracks(q)
+        
+    if mode == "video":
+        return youtube.search(url, 10)
+    return ytmusic.search(url, 10)
 
 def resolve_download_target(query, song, artist, media_mode, duration_s=None):
     """Returns (target, is_direct_url)."""
@@ -32,7 +35,7 @@ def resolve_download_target(query, song, artist, media_mode, duration_s=None):
         return q, True
     human = f"{artist} {song}".strip() if (artist or song) else q
     if media_mode == "video":
-        return f"{human} official video", False
+        return f"{human} music video", False
     vid = ytmusic.find_video_id(human, artist, song, duration_s)
     if vid:
         return f"https://music.youtube.com/watch?v={vid}", True
