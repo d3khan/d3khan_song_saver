@@ -170,19 +170,13 @@
   async function resolveSingle(query) {
     const container = $("search-results");
     if (!container) return [];
-    const isUrl = /^https?:\/\//i.test(query);
     
-    let finalQuery = query;
-    // User Request: If it is a URL, append the suffix. If text, leave it exactly as typed.
-    if (isUrl) {
-      finalQuery = query;
-    }
-
     container.innerHTML = `<div style="padding: 16px;">Searching...</div>`;
     container.hidden = false;
     try {
+      // yt-dlp natively handles both raw text queries and full URLs
       const results = await window.__TAURI__.core.invoke("resolve_input", { 
-        input: finalQuery, 
+        input: query, 
         mode: state.mediaMode 
       });
         

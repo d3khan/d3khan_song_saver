@@ -8,8 +8,6 @@ from core import formats
 from core.events import fail, success
 from providers import resolve_input, youtube
 
-
-
 def _better_size(f, duration):
     """Estimate stream size: filesize > approx > bitrate x duration.
     YouTube DASH streams often lack filesize/filesize_approx entirely,
@@ -24,12 +22,12 @@ def _better_size(f, duration):
         return int(br * 1000 / 8 * duration)
     return 0
 
-
 try:
     import search_cache
     search_cache.install()
 except Exception:
     pass
+
 def cmd_search(query, limit):
     try:
         success(tracks=youtube.search(query, limit))
@@ -46,10 +44,14 @@ def cmd_playlist(url):
 def cmd_formats(url, quality="best"):
     try:
         info = youtube.formats(url)
-        dur = info.get("duration")
+        dur = info.get("duration") or 0
+        
+        # Find the best audio stream to add its size to video streams
         _audios = [f for f in (info.get("formats") or []) if f.get("vcodec") in (None, "none") and (f.get("acodec") or "") != "none"]
         _m4a = [f for f in _audios if f.get("ext") == "m4a"]
-        _best_audio_size = _better_size(max(_m4a or _audios, key=lambda x: x.get("abr") or x.get("tbr") or 0), dur) if _audios else 0 or 0
+        best_audio = max((_m4a or _audios), key=lambda x: x.get("abr") or x.get("tbr") or 0) if _audios else None
+        _best_audio_size = _better_size(best_audio, dur) if best_audio else 0
+        
         cap = formats.height_cap(quality)
         
         video_rows, seen_video = [], set()
@@ -61,28 +63,33 @@ def cmd_formats(url, quality="best"):
             acodec = f.get("acodec")
             ext = f.get("ext")
             
-            # Get exact size directly from yt-dlp (no external requests)
+            # Get size directly from yt-dlp, fallback to bitrate estimation
             size = f.get("filesize") or f.get("filesize_approx") or 0
-            if not size: size = _better_size(f, dur)
+            if not size:
+                size = _better_size(f, dur)
             
-            if vcodec not in (None, "none"):
-            
-                size = size + _best_audio_size
-# Video: only accept mp4 (AVC1)
+            # Video: only accept mp4 (AVC1)
             if vcodec not in (None, "none") and h and ext == 'mp4':
-                if h > cap: continue
-                if h in seen_video: continue
+                if h > cap:
+                    continue
+                if h in seen_video:
+                    continue
                 seen_video.add(h)
+                
+                # For video, the total size is video stream + best audio stream
+                total_size = size + _best_audio_size
                 
                 video_rows.append({
                     "type": "video", "height": h, "fps": f.get("fps"),
-                    "vcodec": "avc1", "ext": ext, "size_bytes": size
+                    "vcodec": "avc1", "ext": ext, "size_bytes": total_size
                 })
+            
             # Audio: accept m4a and webm
             elif acodec not in (None, "none") and (vcodec in (None, "none")) and ext in ('m4a', 'webm'):
                 abr = int(f.get("abr") or 128)
                 key = (abr, ext)
-                if key in seen_audio: continue
+                if key in seen_audio:
+                    continue
                 seen_audio.add(key)
                 
                 audio_rows.append({
@@ -97,10 +104,8 @@ def cmd_formats(url, quality="best"):
         v = next((f for f in info.get("formats") or [] if (f.get("vcodec") or "").startswith("avc") and (f.get("height") or 0) <= cap), None)
         a = next((f for f in info.get("formats") or [] if f.get("vcodec") in (None, "none") and (f.get("acodec") or "") != "none"), None)
         
-        v_size = (v.get("filesize") or v.get("filesize_approx") or 0) if v else 0
-        a_size = (a.get("filesize") or a.get("filesize_approx") or 0) if a else 0
-        if v_size == 0 and v: v_size = _better_size(v, dur)
-        if a_size == 0 and a: a_size = _better_size(a, dur)
+        v_size = _better_size(v, dur) if v else 0
+        a_size = _better_size(a, dur) if a else 0
 
         success(title=info.get("title"), duration_s=dur,
                 estimated_bytes=v_size + a_size,
