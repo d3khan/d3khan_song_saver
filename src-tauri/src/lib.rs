@@ -1,4 +1,5 @@
 pub mod batch;
+pub mod pot_server;
 pub mod commands;
 pub mod download;
 pub mod metadata;
@@ -20,6 +21,20 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         .setup(|app| {
+        // --- private Node runtime for PO tokens ---
+        let _pot = pot_server::PotServer::start(app.handle());
+        if _pot.is_some() {
+            // SAFETY: runs in `.setup()` on the main thread before Tauri's async
+            // runtime threads are spawned. No other thread can be doing a
+            // concurrent `getenv()` at this point, so `setenv()` here is
+            // sound despite the function being marked unsafe in Rust 2024.
+            unsafe { std::env::set_var("YTDLP_POT_URL", "http://127.0.0.1:4416"); }
+            eprintln!("[pot_server] started on :4416");
+        } else {
+            eprintln!("[pot_server] not started (PO tokens disabled)");
+        }
+        app.manage(std::sync::Mutex::new(_pot));
+
             const EXPIRY_UNIX: u64 = 1_893_456_000;
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
             if now >= EXPIRY_UNIX {

@@ -175,7 +175,7 @@
     let finalQuery = query;
     // User Request: If it is a URL, append the suffix. If text, leave it exactly as typed.
     if (isUrl) {
-      finalQuery = query + (state.mediaMode === "video" ? " music video" : " official audio");
+      finalQuery = query;
     }
 
     container.innerHTML = `<div style="padding: 16px;">Searching...</div>`;
@@ -215,7 +215,7 @@
     // User Request: If it is a URL, append the suffix. If text, leave it exactly as typed.
     const processedLinks = links.map(link => {
       if (/^https?:\/\//i.test(link)) {
-        return link + (state.mediaMode === "video" ? " music video" : " official audio");
+        return link;
       }
       return link; 
     });
