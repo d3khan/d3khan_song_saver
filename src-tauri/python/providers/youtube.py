@@ -18,7 +18,7 @@ def _entry(v, i=None, playlist=None, url=None):
 def search(query: str, limit: int = 20):
     opts = dict(FLAT, noplaylist=True)
     with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(f"ytsearch{limit}:{query} official audio", download=False)
+        info = ydl.extract_info(f"ytsearch{limit}:{query}", download=False)
     return [_entry(v) for v in ((info or {}).get("entries") or []) if v and v.get("id")]
 
 def playlist(url: str):

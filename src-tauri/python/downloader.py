@@ -1,4 +1,4 @@
-"""Sidecar entry point for downloading ONLY. CLI contract is unchanged."""
+"""Sidecar entry point for downloading ONLY."""
 import os
 import sys
 
@@ -23,14 +23,19 @@ def download(query, out_base, ffmpeg_path, song="", artist="",
         "outtmpl": util.safe_outtmpl(out_base),
         "quiet": True, "noprogress": True,
         "socket_timeout": 30, "retries": 10,
-        "force_ipv4": True, "nopart": True,
+        "force_ipv4": True, "nopart": False,
         "progress_hooks": [progress_hook],
         "postprocessor_hooks": [pp_hook],
     }
     
     if is_video:
         cap = quality if quality != "best" else "1080"
-        opts["format"] = f"bestvideo[height<={cap}][vcodec^=avc1]+bestaudio[ext=m4a]/bestvideo[height<={cap}]+bestaudio/best[height<={cap}]"
+        # Strictly enforce video+audio merge, preventing single-image Art Tracks
+        opts["format"] = (
+            f"bestvideo[height<={cap}][vcodec^=avc1]+bestaudio[ext=m4a]/"
+            f"bestvideo[height<={cap}][ext=mp4]+bestaudio[ext=m4a]/"
+            f"best[height<={cap}][ext=mp4]/best[ext=mp4]/best"
+        )
         opts["merge_output_format"] = "mp4"
     else:
         if quality != "best" and quality.isdigit():
