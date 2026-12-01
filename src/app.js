@@ -295,7 +295,15 @@
         if (state.selectedTracks.length > 1) {
         populateBulkDropdown(state.selectedTracks);
       } else {
+        if (state.selectedTracks.length > 1) {
+        populateBulkDropdown(state.selectedTracks);
+      } else {
+        if (state.selectedTracks.length > 1) {
+        populateBulkDropdown(state.selectedTracks);
+      } else {
         window.populateQualityDropdown(state.selectedTracks[0]);
+      }
+      }
       }
         checkReady();
       });
@@ -364,7 +372,15 @@
       if (state.selectedTracks.length > 1) {
         populateBulkDropdown(state.selectedTracks);
       } else {
+        if (state.selectedTracks.length > 1) {
+        populateBulkDropdown(state.selectedTracks);
+      } else {
+        if (state.selectedTracks.length > 1) {
+        populateBulkDropdown(state.selectedTracks);
+      } else {
         window.populateQualityDropdown(state.selectedTracks[0]);
+      }
+      }
       }
     }
     
