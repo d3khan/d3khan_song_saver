@@ -462,10 +462,10 @@
           
           if (state.mediaMode === "audio") {
             o.value = String(q.abr || "best");
-            o.textContent = `${q.abr || 128} kbps · ${q.ext || 'm4a'} · ${mb}`;
+            o.textContent = `${q.abr || '?'} kbps · ${q.acodec || q.ext || 'audio'} · ${mb}`;
           } else {
             o.value = String(q.height);
-            o.textContent = `${q.height}p · ${q.vcodec || 'h264'} · ${mb}`;
+            o.textContent = `${q.height}p${q.fps > 30 ? q.fps : ''} · ${q.vcodec || 'unknown'} · ${mb}`;
           }
           sel.appendChild(o);
         });

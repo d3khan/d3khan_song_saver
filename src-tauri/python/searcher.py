@@ -41,77 +41,98 @@ def cmd_playlist(url):
     except Exception as e:
         fail(e)
 
+def _norm_vcodec(c):
+    """avc1.640028 -> avc1 ; av01.0.08M.08 -> av01 ; vp09... -> vp9"""
+    c = (c or "").lower()
+    if c.startswith(("avc1", "h264")): return "avc1"
+    if c.startswith("av01"):           return "av01"
+    if c.startswith(("vp09", "vp9")):  return "vp9"
+    if c.startswith(("hev1", "hvc1")): return "hevc"
+    return c.split(".")[0] or "unknown"
+
+def _norm_acodec(c):
+    """mp4a.40.2 -> aac ; opus -> opus"""
+    c = (c or "").lower()
+    if c.startswith("mp4a"):   return "aac"
+    if c.startswith("opus"):   return "opus"
+    if c.startswith("vorbis"): return "vorbis"
+    if c.startswith("ec-3"):   return "eac3"
+    if c.startswith("ac-3"):   return "ac3"
+    return c.split(".")[0] or "unknown"
+
 def cmd_formats(url, quality="best"):
     try:
         info = youtube.formats(url)
-        dur = info.get("duration") or 0
-        
-        # Find the best audio stream to add its size to video streams
-        _audios = [f for f in (info.get("formats") or []) if f.get("vcodec") in (None, "none") and (f.get("acodec") or "") != "none"]
-        _m4a = [f for f in _audios if f.get("ext") == "m4a"]
-        best_audio = max((_m4a or _audios), key=lambda x: x.get("abr") or x.get("tbr") or 0) if _audios else None
-        _best_audio_size = _better_size(best_audio, dur) if best_audio else 0
-        
-        cap = formats.height_cap(quality)
-        
-        video_rows, seen_video = [], set()
+        dur  = info.get("duration") or 0
+        fmts = info.get("formats") or []
+        cap  = formats.height_cap(quality)
+
+        # Mirror the downloader's audio choice: bestaudio[ext=m4a] first
+        audios = [f for f in fmts
+                  if f.get("vcodec") in (None, "none")
+                  and (f.get("acodec") or "none") != "none"]
+        m4a  = [f for f in audios if f.get("ext") == "m4a"]
+        pool = m4a or audios
+        best_audio = max(pool, key=lambda x: x.get("abr") or x.get("tbr") or 0) if pool else None
+        best_audio_size = _better_size(best_audio, dur) if best_audio else 0
+
+        best_by_height = {}          # height -> (rank, row)
         audio_rows, seen_audio = [], set()
-        
-        for f in info.get("formats") or []:
-            h = f.get("height")
-            vcodec = f.get("vcodec")
-            acodec = f.get("acodec")
+        codecs_seen, excluded = set(), set()
+
+        for f in fmts:
+            h   = f.get("height")
+            vc  = f.get("vcodec")
+            ac  = f.get("acodec")
             ext = f.get("ext")
-            
-            # Get size directly from yt-dlp, fallback to bitrate estimation
-            size = f.get("filesize") or f.get("filesize_approx") or 0
-            if not size:
-                size = _better_size(f, dur)
-            
-            # Video: only accept mp4 (AVC1)
-            if vcodec not in (None, "none") and h and ext == 'mp4':
+
+            if vc not in (None, "none") and h:
+                codec = _norm_vcodec(vc)
+                codecs_seen.add(codec)
+                # H.264 only — old GPU cannot decode AV1/VP9 and the
+                # downloader never selects them, so do not list them.
+                if codec != "avc1":
+                    excluded.add(codec)
+                    continue
                 if h > cap:
                     continue
-                if h in seen_video:
-                    continue
-                seen_video.add(h)
-                
-                # For video, the total size is video stream + best audio stream
-                total_size = size + _best_audio_size
-                
-                video_rows.append({
-                    "type": "video", "height": h, "fps": f.get("fps"),
-                    "vcodec": "avc1", "ext": ext, "size_bytes": total_size
-                })
-            
-            # Audio: accept m4a and webm
-            elif acodec not in (None, "none") and (vcodec in (None, "none")) and ext in ('m4a', 'webm'):
-                abr = int(f.get("abr") or 128)
-                key = (abr, ext)
+                size = _better_size(f, dur)
+                # yt-dlp 'bestvideo' ranks fps then bitrate at equal height.
+                rank = (f.get("fps") or 0, size)
+                cur  = best_by_height.get(h)
+                if cur is None or rank > cur[0]:
+                    best_by_height[h] = (rank, {
+                        "type": "video", "height": h, "fps": f.get("fps"),
+                        "vcodec": codec, "ext": ext,
+                        "size_bytes": size + best_audio_size,
+                    })
+
+            elif ac not in (None, "none") and vc in (None, "none") and ext in ("m4a", "webm"):
+                codec = _norm_acodec(ac)
+                abr   = int(f.get("abr") or f.get("tbr") or 0)
+                key   = (abr, codec)
                 if key in seen_audio:
                     continue
                 seen_audio.add(key)
-                
                 audio_rows.append({
                     "type": "audio", "height": 0, "abr": abr,
-                    "ext": ext, "size_bytes": size
+                    "acodec": codec, "ext": ext,
+                    "size_bytes": _better_size(f, dur),
                 })
-                
+
+        video_rows = [v[1] for v in best_by_height.values()]
         video_rows.sort(key=lambda r: r["height"], reverse=True)
         audio_rows.sort(key=lambda r: r["abr"], reverse=True)
-        all_qualities = audio_rows + video_rows
 
-        v = next((f for f in info.get("formats") or [] if (f.get("vcodec") or "").startswith("avc") and (f.get("height") or 0) <= cap), None)
-        a = next((f for f in info.get("formats") or [] if f.get("vcodec") in (None, "none") and (f.get("acodec") or "") != "none"), None)
-        
-        v_size = _better_size(v, dur) if v else 0
-        a_size = _better_size(a, dur) if a else 0
-
+        best_v = video_rows[0] if video_rows else None
         success(title=info.get("title"), duration_s=dur,
-                estimated_bytes=v_size + a_size,
-                qualities=all_qualities)
+                estimated_bytes=(best_v["size_bytes"] if best_v else best_audio_size),
+                codecs_seen=sorted(codecs_seen),
+                excluded_codecs=sorted(excluded),
+                qualities=audio_rows + video_rows)
     except Exception as e:
         fail(e)
+
 
 def main():
     a = sys.argv[1:]

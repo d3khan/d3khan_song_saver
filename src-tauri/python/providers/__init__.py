@@ -46,11 +46,11 @@ def resolve_download_target(query, song, artist, media_mode, duration_s=None):
     
     if media_mode == "video":
         # STRICT YOUTUBE: "music video" ensures we don't get Art Tracks (static images)
-        return f"{human} music video", False
+        return human, False
         
     # AUDIO: Use YTMusic for the best studio audio
     vid = ytmusic.find_video_id(human, artist, song, duration_s)
     if vid:
         return f"https://music.youtube.com/watch?v={vid}", True
         
-    return f"{human} official audio", False
+    return human, False
