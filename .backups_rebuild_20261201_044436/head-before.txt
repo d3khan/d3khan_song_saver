@@ -1,5 +1,0 @@
-829376e works
-6965c56 broken
-3bf3bb6 downloads work
-4d996f8 save run script
-93aa6cd fr qwen
