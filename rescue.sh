@@ -1,177 +1,207 @@
 #!/usr/bin/env bash
-# rescue.sh — undo the bad pull, restore the "works" state, integrate origin safely.
-#   ./rescue.sh            diagnose + restore + verify + merge origin (no push)
-#   ./rescue.sh --dry      print what it would do, change nothing
-#   ./rescue.sh --push     also push main + tags at the end
-#   ./rescue.sh --fetch    git fetch origin first (needs network)
-set -uo pipefail
+set -euo pipefail
 
-find_root() {
-  local d
-  for d in "$PWD" "$(cd "$(dirname "$0")" 2>/dev/null && pwd)"; do
-    while [ "$d" != "/" ] && [ -n "$d" ]; do
-      if [ -d "$d/.git" ] && [ -f "$d/package.json" ] && [ -f "$d/src-tauri/tauri.conf.json" ]; then
-        echo "$d"; return 0
-      fi
-      d=$(dirname "$d")
-    done
-  done
-  return 1
+# ------------------------------------------------------------------
+# Helper: apply a patch only if it is not already present
+# $1 = marker string to search for (e.g. "generic.PROVIDER")
+# $2 = patch file
+# ------------------------------------------------------------------
+apply_patch_once() {
+    local marker="$1"
+    local patch_file="$2"
+
+    if grep -rq "$marker" .; then
+        echo "↩︎  Marker «$marker» found — skipping $patch_file"
+        return 0
+    fi
+
+    if git apply --check "$patch_file" 2>/dev/null; then
+        echo "✅ Applying $patch_file"
+        git apply "$patch_file"
+    else
+        echo "⚠️  $patch_file cannot be applied cleanly — trying 3‑way merge"
+        if ! git apply --3way "$patch_file"; then
+            echo "❌ Failed to apply $patch_file — aborting"
+            exit 1
+        fi
+    fi
 }
 
-main() {
-  local ROOT; ROOT=$(find_root) || {
-    echo "FATAL: no git repo root found above $PWD or the script location."
-    echo "       Looked for .git + package.json + src-tauri/tauri.conf.json"
-    return 1
-  }
-  cd "$ROOT" || { echo "FATAL: cannot cd $ROOT"; return 1; }
-  echo "repo root: $ROOT"
+# ------------------------------------------------------------------
+# 1. Add a generic provider and update the registry
+# ------------------------------------------------------------------
+cat > add_generic_provider.patch <<'PATCH'
+--- a/src-tauri/python/providers/__init__.py
++++ b/src-tauri/python/providers/__init__.py
+@@ -4,7 +4,7 @@
+ from .base import Provider, make_track
+-from . import youtube, ytmusic, spotify
++from . import youtube, ytmusic, spotify, generic
+ REGISTRY = [youtube.PROVIDER, spotify.PROVIDER]
+ DEFAULT_LIMIT = 20
+@@ -14,6 +14,9 @@
+ def find(url):
+     for p in REGISTRY:
+         if p.matches(url):
+             return p
++    # Fallback: treat any other URL as a direct yt‑dlp target
++    if url.startswith(("http://", "https://")):
++        return generic.PROVIDER
+     return None
+@@ -24,7 +27,7 @@
+     kind = "videos" if media_mode == "video" else "songs"
+     vid = ytmusic.find_video_id(human, artist, song, duration_s, kind=kind)
+     if vid:
+         return "https://www.youtube.com/watch?v=%s" % vid, True
+-    return human, False
++    return human, False  # let yt‑dlp decide the extractor
+PATCH
 
-  local DRY=0 PUSH=0 FETCH=0
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --dry) DRY=1; shift ;;
-      --push) PUSH=1; shift ;;
-      --fetch) FETCH=1; shift ;;
-      --help|-h) sed -n '2,8p' "$0"; return 0 ;;
-      *) echo "unknown arg: $1"; return 1 ;;
-    esac
-  done
-  run() { if [ $DRY -eq 1 ]; then echo "  [dry] $*"; else "$@"; fi; }
+# Create the generic provider file if it does not exist
+if [ ! -f src-tauri/python/providers/generic.py ]; then
+    cat > src-tauri/python/providers/generic.py <<'PY'
+"""Generic provider that passes any URL straight to yt‑dlp."""
+from .base import Provider, make_track
 
-  echo
-  echo "── 1. Current state ──"
-  echo "  HEAD:        $(git log -1 --oneline 2>/dev/null || echo '<none>')"
-  if [ $FETCH -eq 1 ]; then
-    echo "  fetching origin (one network round-trip)..."
-    git fetch origin 2>&1 | sed 's/^/    /' || echo "    ! fetch failed — continuing with local refs"
-  fi
-  echo "  origin/main: $(git log -1 --oneline origin/main 2>/dev/null || echo '<not fetched>')"
-  echo "  behind/ahead: $(git rev-list --left-right --count HEAD...origin/main 2>/dev/null || echo '?')"
-  [ -f .git/MERGE_HEAD ]       && echo "  ! merge in progress"
-  [ -d .git/rebase-merge ]     && echo "  ! rebase in progress"
-  [ -d .git/rebase-apply ]     && echo "  ! rebase/am in progress"
-  [ -f .git/CHERRY_PICK_HEAD ] && echo "  ! cherry-pick in progress"
-  echo "  deleted in worktree:"
-  git status --porcelain 2>/dev/null | awk '$1 ~ /D/ {print "    " $2}' | head -25
-  echo "  unmerged:"
-  git status --porcelain 2>/dev/null | awk '$1 ~ /U/ {print "    " $2}' | head -10
+class Generic(Provider):
+    name = "generic"
+    hosts = ()          # matches every host
+    role = "direct"
 
-  echo
-  echo "── 2. Filesystem backup (safety net) ──"
-  local STAMP; STAMP=$(date +%Y%m%d_%H%M%S)
-  local BK=".rescue_$STAMP"; mkdir -p "$BK"
-  local d
-  for d in src src-tauri/python; do
-    [ -d "$d" ] && cp -r "$d" "$BK/" 2>/dev/null
-  done
-  echo "  backup -> $BK/ (only what still exists on disk)"
+    def matches(self, url):
+        return False    # never claims to match; used only as fallback
 
-  echo
-  echo "── 3. Abort any half-finished operation ──"
-  if [ -f .git/MERGE_HEAD ]; then run git merge --abort && echo "  ✓ merge aborted"; fi
-  if [ -d .git/rebase-merge ] || [ -d .git/rebase-apply ]; then run git rebase --abort && echo "  ✓ rebase aborted"; fi
-  if [ -f .git/CHERRY_PICK_HEAD ]; then run git cherry-pick --abort && echo "  ✓ cherry-pick aborted"; fi
+    def tracks(self, url):
+        return [make_track(id=url, title=url, artists=["Unknown"])]
 
-  echo
-  echo "── 4. Pick the good reference ──"
-  local GOOD="HEAD"
-  local WORKS_SHA; WORKS_SHA=$(git log --all --format='%H %s' 2>/dev/null | awk '$2=="works"{print $1; exit}')
-  local HEAD_MSG; HEAD_MSG=$(git log -1 --format='%s' 2>/dev/null)
-  if [ -n "$WORKS_SHA" ] && [ "$HEAD_MSG" != "works" ]; then
-    GOOD="$WORKS_SHA"; echo "  ▶ HEAD is '$HEAD_MSG'; restoring from commit 'works' ($WORKS_SHA)"
-  else
-    echo "  ▶ HEAD is the good state; restoring from HEAD"
-  fi
+PROVIDER = Generic()
+PY
+fi
 
-  echo
-  echo "── 5. Restore project files from '$GOOD' (index + worktree) ──"
-  local P
-  for P in src src-tauri/python src-tauri/src src-tauri/tauri.conf.json \
-           src-tauri/Cargo.toml src-tauri/Cargo.lock package.json run.sh; do
-    if git cat-file -e "$GOOD:$P" 2>/dev/null; then
-      run git restore --source="$GOOD" --staged --worktree -- "$P" \
-        && echo "  ✓ $P" || echo "  ✗ $P"
-    else
-      echo "  · $P not in $GOOD (skipped)"
-    fi
-  done
+apply_patch_once "generic.PROVIDER" add_generic_provider.patch
 
-  echo
-  echo "── 6. Clear leftover unmerged index entries ──"
-  local U
-  while IFS= read -r U; do
-    [ -z "$U" ] && continue
-    run git restore --staged -- "$U" 2>/dev/null && echo "  ✓ unstaged $U (file kept on disk, untracked)"
-  done < <(git diff --name-only --diff-filter=U 2>/dev/null)
+# ------------------------------------------------------------------
+# 2. Clean up searcher.py (duplicate import, mode‑aware fallback)
+# ------------------------------------------------------------------
+cat > searcher_cleanup.patch <<'PATCH'
+--- a/src-tauri/python/searcher.py
++++ b/src-tauri/python/searcher.py
+@@ -6,7 +6,7 @@
+ from providers import resolve_input, youtube, ytmusic, ytmusic, ytmusic
+ try:
+     import search_cache
+     search_cache.install()
+ except Exception:
+     pass
+-
+-def cmd_search(query, limit=20, mode="audio"):
+-    try:
+-        tracks = ytmusic.search(query, limit=limit, mode=mode) or youtube.search(query, limit)
+-        if tracks:
+-            success(tracks=tracks)
+-        else:
+-            fail("No results found for that input.")
+-    except Exception as e:
+-        fail(e)
++from providers import resolve_input, youtube, ytmusic
++
++def cmd_search(query, limit=20, mode="audio"):
++    try:
++        tracks = ytmusic.search(query, limit=limit, mode=mode)
++        if not tracks:
++            # Only fall back to YouTube if YTMusic truly yields nothing,
++            # and preserve the requested mode as far as possible.
++            tracks = youtube.search(query, limit)
++        if tracks:
++            success(tracks=tracks)
++        else:
++            fail("No results found for that input.")
++    except Exception as e:
++        fail(e)
+PATCH
 
-  echo
-  echo "── 7. Verify the restored tree ──"
-  local FAIL=0 f
-  for f in src/app.js src/index.html src/styles.css run.sh \
-           src-tauri/python/searcher.py src-tauri/python/downloader.py \
-           src-tauri/python/providers/__init__.py src-tauri/python/providers/spotify.py \
-           src-tauri/python/providers/youtube.py src-tauri/python/providers/ytmusic.py; do
-    [ -f "$f" ] || { echo "  ✗ missing: $f"; FAIL=1; }
-  done
-  [ $FAIL -eq 0 ] && echo "  ✓ all key files present"
-  local PY="python3"; [ -x venv/bin/python ] && PY="$ROOT/venv/bin/python"
-  if [ $DRY -eq 0 ]; then
-    while IFS= read -r f; do
-      "$PY" -m py_compile "$f" 2>/dev/null || { echo "  ✗ syntax: $f"; FAIL=1; }
-    done < <(find src-tauri/python -name '*.py' 2>/dev/null)
-    [ $FAIL -eq 0 ] && echo "  ✓ all Python compiles"
-    if command -v node >/dev/null 2>&1; then
-      node --check src/app.js && echo "  ✓ app.js parses" || { echo "  ✗ app.js"; FAIL=1; }
-    fi
-  fi
-  if [ $FAIL -eq 1 ]; then
-    echo
-    echo "  ✗ verification failed — your files are still in $BK/ and in commit 'works'."
-    echo "    Nothing was pushed. Inspect and re-run."
-    return 1
-  fi
+apply_patch_once "from providers import resolve_input, youtube, ytmusic$" searcher_cleanup.patch
 
-  echo
-  echo "── 8. Integrate origin/main without losing your work ──"
-  local BEHIND; BEHIND=$(git rev-list --count HEAD..origin/main 2>/dev/null || echo 0)
-  if [ "${BEHIND:-0}" -gt 0 ]; then
-    echo "  ▶ $BEHIND commit(s) incoming; merging with -X ours (your files win)"
-    if run git merge --no-edit -X ours origin/main; then
-      if git diff --name-only --diff-filter=U 2>/dev/null | grep -q .; then
-        echo "  ✗ conflicts survived -X ours — aborting merge, keeping 'works' state"
-        run git merge --abort
-      else
-        echo "  ✓ merged origin/main"
-        for f in src-tauri/python/searcher.py src-tauri/python/providers/spotify.py src/app.js; do
-          [ -f "$f" ] || { echo "  ✗ merge deleted $f — restoring"; run git restore --source="$GOOD" --staged --worktree -- "$f"; }
-        done
-      fi
-    else
-      echo "  ✗ merge failed — aborting, keeping 'works' state"
-      run git merge --abort
-    fi
-  else
-    echo "  · already up to date with origin/main"
-  fi
+# ------------------------------------------------------------------
+# 3. Frontend: bulk size estimation, Find button, quality gating
+# ------------------------------------------------------------------
+cat > frontend_bulk.patch <<'PATCH'
+--- a/src/app.js
++++ b/src/app.js
+@@ -190,7 +190,7 @@
+   const startBtn = document.getElementById("start-btn");
+   if (!startBtn) return;
+-  startBtn.disabled = !(state.folder && state.selectedTracks.length > 0);
++  startBtn.disabled = !(state.folder && state.selectedTracks.length > 0 && document.getElementById("quality-select")?.value);
+ }
+@@ -222,6 +222,30 @@
+   }
+ }
+ 
++async function estimateBulkSizes() {
++  const sel = document.getElementById("quality-select");
++  const estimateEl = document.getElementById("bulk-size-estimate");
++  if (!sel || !estimateEl) return;
++  const quality = sel.value;
++  if (!quality) {
++    estimateEl.textContent = "Select a quality first.";
++    return;
++  }
++  estimateEl.textContent = "Estimating…";
++  let totalBytes = 0;
++  let totalKind = "exact";
++  try {
++    for (const track of state.selectedTracks) {
++      const r = await window.__TAURI__.core.invoke("probe_size", { url: track.id, quality });
++      const q = (r && r.qualities || []).find(x => x.height == quality || x.abr == quality);
++      if (q) {
++        totalBytes += Number(q.size_bytes) || 0;
++        if (q.size_kind === "estimate") totalKind = "estimate";
++      } else {
++        totalKind = "unknown";
++      }
++    }
++    const mb = (totalBytes / 1048576).toFixed(1);
++    estimateEl.textContent = `Total ≈ ${mb} MB` + (totalKind === "estimate" ? " (estimate)" : "");
++  } catch (e) {
++    estimateEl.textContent = "Estimation failed.";
++    console.warn(e);
++  }
++}
++
++// Wire the “Find” button
++document.addEventListener("DOMContentLoaded", () => {
++  const findBtn = document.getElementById("find-btn");
++  if (findBtn) findBtn.addEventListener("click", estimateBulkSizes);
++});
++
+ /* __autoPick */
+ const firstReal = Array.from(sel.options).find(o => o.value);
+ if (firstReal) {
+--- a/src/index.html
++++ b/src/index.html
+@@ -45,6 +45,7 @@
+   <label>Quality</label>
+   <select id="quality-select" disabled>
+     <option>Select quality...</option>
+   </select>
++  <div id="bulk-size-estimate" class="size-estimate" style="display:none;"></div>
+ 
+   <button id="start-sync-btn" class="btn primary">Start sync</button>
++  <button id="find-btn" class="btn secondary" style="display:none;">Find</button>
+   <button id="cancel-job-btn" class="btn secondary" disabled>Cancel job</button>
+PATCH
 
-  echo
-  echo "── 9. Final state ──"
-  git status --short | head -20
-  echo "  log:"
-  git log --oneline -4 | sed 's/^/    /'
+apply_patch_once "id=\"find-btn\"" frontend_bulk.patch
 
-  if [ $PUSH -eq 1 ] && [ $DRY -eq 0 ]; then
-    echo
-    echo "── 10. Push ──"
-    git push && git push --tags && echo "  ✓ pushed"
-  else
-    echo
-    echo "  Not pushed. When you're happy:  git push && git push --tags"
-  fi
-  echo
-  echo "  Then rebuild sidecars if Python changed:  ./run.sh"
-  return 0
-}
-main "$@"
+# ------------------------------------------------------------------
+# 4. Commit & push if anything changed
+# ------------------------------------------------------------------
+if ! git diff --quiet; then
+    git add -A
+    git commit -m "feat: provider‑agnostic fallback, mode‑aware search, bulk size estimation, Find button"
+    git push origin main
+    echo "✅ Changes committed and pushed."
+else
+    echo "ℹ️  No changes detected — nothing to commit."
+fi
