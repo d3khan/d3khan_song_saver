@@ -1,11 +1,17 @@
-"""Provider registry."""
+"""Provider registry. Explicit imports so PyInstaller bundles every module."""
 from .base import Provider, make_track
 from . import youtube, ytmusic, spotify
 
-REGISTRY = [
-    youtube.PROVIDER,
-    spotify.PROVIDER,
-]
+REGISTRY = [youtube.PROVIDER, spotify.PROVIDER]
+DEFAULT_LIMIT = 20
+
+def _normalise(u):
+    u = (u or "").strip()
+    if u.startswith("spotify:"):
+        p = u.split(":")
+        if len(p) >= 3:
+            return "https://open.spotify.com/%s/%s" % (p[1], p[2])
+    return u
 
 def find(url):
     for p in REGISTRY:
@@ -13,44 +19,42 @@ def find(url):
             return p
     return None
 
-def resolve_input(url, mode="audio"):
-    q = url.strip()
-    # Strip any appended text if it was a URL
-    if q.startswith("http"):
-        q = q.split(" ")[0]
-        p = find(q)
-        if p is not None:
-            return p.tracks(q)
-        return []
-        
-    # For text queries, use Spotify as the primary search engine
-    if spotify.AVAILABLE:
-        res = spotify.search(q, 10)
-        if res:
-            return res
-            
-    # Fallback if Spotify fails
-    if mode == "video":
-        return youtube.search(q, 10)
-    return ytmusic.search(q, 10)
+def split_envelope(text):
+    """UI transport: 'd3k:video:<query>'. Stripped here — YouTube gets the raw query."""
+    t = text or ""
+    if t.startswith("d3k:"):
+        mode, _, q = t[4:].partition(":")
+        if mode in ("audio", "video"):
+            return q, mode, True
+    return t, "audio", False
+
+def resolve_input(url, mode="audio", limit=DEFAULT_LIMIT):
+    raw, env_mode, had_env = split_envelope(url)
+    if had_env:
+        mode = env_mode
+    u = _normalise(raw)
+    p = find(u)
+    if p is not None:
+        return p.tracks(u)
+    # plain text -> catalogue filter by mode, query string untouched
+    try:
+        limit = int(limit)
+    except Exception:
+        limit = DEFAULT_LIMIT
+    tracks = ytmusic.search(u, limit=limit, mode=mode)
+    if not tracks:
+        tracks = youtube.search(u, limit)
+    return tracks
 
 def resolve_download_target(query, song, artist, media_mode, duration_s=None):
-    """Returns (target, is_direct_url)."""
-    q = (query or "").strip()
+    """Returns (target, is_direct_url). Never appends words to the query."""
+    q = _normalise((query or "").strip())
     p = find(q)
-    if p is not None and p.role == "direct":
+    if p is not None and getattr(p, "role", "") == "direct":
         return q, True
-        
-    # Use Artist + Song if provided, otherwise the raw query
-    human = f"{artist} {song}".strip() if (artist or song) else q
-    
-    if media_mode == "video":
-        # STRICT YOUTUBE: "music video" ensures we don't get Art Tracks (static images)
-        return human, False
-        
-    # AUDIO: Use YTMusic for the best studio audio
-    vid = ytmusic.find_video_id(human, artist, song, duration_s)
+    human = ("%s %s" % (artist, song)).strip() if (artist or song) else q
+    kind = "videos" if media_mode == "video" else "songs"
+    vid = ytmusic.find_video_id(human, artist, song, duration_s, kind=kind)
     if vid:
-        return f"https://music.youtube.com/watch?v={vid}", True
-        
+        return "https://www.youtube.com/watch?v=%s" % vid, True
     return human, False

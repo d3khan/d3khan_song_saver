@@ -175,9 +175,14 @@
     container.hidden = false;
     try {
       // yt-dlp natively handles both raw text queries and full URLs
-      const results = await window.__TAURI__.core.invoke("resolve_input", { 
-        input: query, 
-        mode: state.mediaMode 
+      const isLink = /^(https?:\/\/|spotify:)/i.test(query);
+      const payload = isLink ? query : `d3k:${state.mediaMode}:${query}`;
+      const isLink = /^(https?:\/\/|spotify:)/i.test(query);
+      const payload = isLink ? query : `d3k:${state.mediaMode}:${query}`;
+      const isLink = /^(https?:\/\/|spotify:)/i.test(query);
+      const payload = isLink ? query : `d3k:${state.mediaMode}:${query}`;
+      const results = await window.__TAURI__.core.invoke("resolve_input", {
+        input: payload, mode: state.mediaMode, limit: 20
       });
         
       if (!results || results.length === 0) {
@@ -357,6 +362,9 @@
     }
     
     persistSettings();
+    const q = document.getElementById('url-input');
+    if (q && q.value.trim() && !/^(https?:\/\/|spotify:)/i.test(q.value.trim())
+        && !document.getElementById('search-results').hidden) { triggerSearch(); }
   }
 
   function checkReady() {

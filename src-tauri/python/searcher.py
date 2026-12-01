@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from core import formats
 from core.events import fail, success
-from providers import resolve_input, youtube
+from providers import resolve_input, youtube, ytmusic, ytmusic, ytmusic
 
 def _better_size(f, duration):
     """Estimate stream size: filesize > approx > bitrate x duration.
@@ -28,11 +28,16 @@ try:
 except Exception:
     pass
 
-def cmd_search(query, limit):
+def cmd_search(query, limit=20, mode="audio"):
     try:
-        success(tracks=youtube.search(query, limit))
+        tracks = ytmusic.search(query, limit=limit, mode=mode) or youtube.search(query, limit)
+        if tracks:
+            success(tracks=tracks)
+        else:
+            fail("No results found for that input.")
     except Exception as e:
         fail(e)
+
 
 def cmd_playlist(url):
     try:
@@ -137,16 +142,19 @@ def cmd_formats(url, quality="best"):
 def main():
     a = sys.argv[1:]
     if not a:
-        print("Usage: searcher --search <query> <limit> | --playlist <url> | --formats <url> [quality] | --resolve <url> [mode]")
+        print("Usage: searcher --search <query> [limit] [mode] | --resolve <input> [mode] [limit] | --playlist <url> | --formats <url> [quality]")
         return
-
     if a[0] == "--resolve":
         try:
-            success(tracks=resolve_input(a[1] if len(a) > 1 else "", a[2] if len(a) > 2 else "audio"))
+            success(tracks=resolve_input(a[1] if len(a) > 1 else "",
+                                         a[2] if len(a) > 2 else "audio",
+                                         int(a[3]) if len(a) > 3 else 20))
         except Exception as e:
             fail(e)
     elif a[0] == "--search":
-        cmd_search(a[1] if len(a) > 1 else "", int(a[2]) if len(a) > 2 else 20)
+        cmd_search(a[1] if len(a) > 1 else "",
+                   int(a[2]) if len(a) > 2 else 20,
+                   a[3] if len(a) > 3 else "audio")
     elif a[0] == "--playlist":
         cmd_playlist(a[1] if len(a) > 1 else "")
     elif a[0] == "--formats":
