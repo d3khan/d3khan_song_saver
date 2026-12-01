@@ -189,7 +189,7 @@
       addLog(`Found ${results.length} matches.`, "success");
       renderResults(results);
       if (results.length > 0) {
-        window.populateQualityDropdown(results[0]);
+        if (results.length > 1) { populateBulkDropdown(results); } else { window.populateQualityDropdown(results[0]); }
       }
       return results;
     } catch (e) {
@@ -301,7 +301,7 @@
         if (state.selectedTracks.length > 1) {
         populateBulkDropdown(state.selectedTracks);
       } else {
-        window.populateQualityDropdown(state.selectedTracks[0]);
+        if (state.selectedTracks.length > 1) { populateBulkDropdown(state.selectedTracks); } else { window.populateQualityDropdown(state.selectedTracks[0]); }
       }
       }
       }
@@ -378,7 +378,7 @@
         if (state.selectedTracks.length > 1) {
         populateBulkDropdown(state.selectedTracks);
       } else {
-        window.populateQualityDropdown(state.selectedTracks[0]);
+        if (state.selectedTracks.length > 1) { populateBulkDropdown(state.selectedTracks); } else { window.populateQualityDropdown(state.selectedTracks[0]); }
       }
       }
       }
@@ -394,7 +394,7 @@
     const startBtn = $("start-btn");
     const sel = document.getElementById("quality-select");
     if (!startBtn) return;
-    startBtn.disabled = !(state.folder && state.selectedTracks.length > 0);
+    const hasQuality = sel.value && sel.value !== ""; startBtn.disabled = !(state.folder && state.selectedTracks.length > 0 && hasQuality);
   }
 
   async function startJob() {
@@ -513,8 +513,7 @@
       addLog("Size probe failed — sizes and codecs unavailable: " + e, "warn");
     }
     
-    /* __autoPick */ const firstReal = Array.from(sel.options).find(o => o.value);
-    if (firstReal) sel.value = firstReal.value;
+    
     sel.disabled = false;
     sel.addEventListener("change", checkReady);
     checkReady();
@@ -609,6 +608,7 @@
       closeSyncDeleteModal();
     });
     
+    setupBulkFind();
     const sel = document.getElementById("quality-select");
     if (sel && sel.parentElement) sel.parentElement.style.display = "none";
   });
