@@ -177,10 +177,6 @@
       // yt-dlp natively handles both raw text queries and full URLs
       const isLink = /^(https?:\/\/|spotify:)/i.test(query);
       const payload = isLink ? query : `d3k:${state.mediaMode}:${query}`;
-      const isLink = /^(https?:\/\/|spotify:)/i.test(query);
-      const payload = isLink ? query : `d3k:${state.mediaMode}:${query}`;
-      const isLink = /^(https?:\/\/|spotify:)/i.test(query);
-      const payload = isLink ? query : `d3k:${state.mediaMode}:${query}`;
       const results = await window.__TAURI__.core.invoke("resolve_input", {
         input: payload, mode: state.mediaMode, limit: 20
       });
@@ -370,9 +366,8 @@
   function checkReady() {
     const startBtn = $("start-btn");
     const sel = document.getElementById("quality-select");
-    if (!startBtn || !sel) return;
-    const hasQuality = sel.value && sel.value !== "";
-    startBtn.disabled = !(state.folder && state.selectedTracks.length > 0 && hasQuality);
+    if (!startBtn) return;
+    startBtn.disabled = !(state.folder && state.selectedTracks.length > 0);
   }
 
   async function startJob() {
@@ -390,11 +385,11 @@
 
     if (state.selectedTracks.length === 0) return addLog("Search for and pick a song first.", "error");
     
-    const selectedQuality = document.getElementById("quality-select")?.value;
-    if (!selectedQuality) return addLog("Please select a quality first.", "error");
-
+    const selectedQuality = document.getElementById("quality-select")?.value || "best";
     const btn = $("start-btn");
     if (btn) { btn.disabled = true; btn.textContent = "Processing..."; }
+    /* __cancelShow */ const cBtn = $("cancel-btn");
+    if (cBtn) { cBtn.hidden = false; cBtn.disabled = false; }
 
     const pill = $("status-pill");
     const pillText = $("status-text");
@@ -420,6 +415,7 @@
       if (pill && pillText) { pill.dataset.status = "error"; pillText.textContent = "Error"; }
     } finally {
       if (btn) { btn.disabled = false; setMode(); }
+      const cBtn2 = $("cancel-btn"); if (cBtn2) { cBtn2.hidden = true; cBtn2.disabled = false; }
     }
   }
 
@@ -431,6 +427,12 @@
     pendingDeletionStatePath = "";
   }
 
+  function sizeLabel(q) {
+    const b = Number(q && q.size_bytes) || 0;
+    if (!b) return "size unknown";
+    const mb = (b / 1048576).toFixed(1) + " MB";
+    return (q && q.size_kind === "estimate") ? "≈ " + mb : mb;
+  }
   async function populateQualityDropdown(track) {
     const sel = document.getElementById("quality-select");
     if (!sel) return;
@@ -461,32 +463,75 @@
       if (!filteredQs.length) {
         const o = document.createElement("option");
         o.value = "best"; 
-        o.textContent = state.mediaMode === "video" ? "Best available video" : "Best available audio";
+        o.textContent = (state.mediaMode === "video" ? "Best available video" : "Best available audio") + " · size unknown";
         sel.appendChild(o);
       } else {
         filteredQs.forEach((q) => {
           const o = document.createElement("option");
-          const mb = q.size_bytes ? (q.size_bytes / 1048576).toFixed(1) + " MB" : "size n/a";
+          const mb = sizeLabel(q);
           
           if (state.mediaMode === "audio") {
             o.value = String(q.abr || "best");
-            o.textContent = `${q.abr || '?'} kbps · ${q.acodec || q.ext || 'audio'} · ${mb}`;
+            o.textContent = `${q.abr || '?'} kbps · ${q.acodec || q.ext || 'codec unknown'} · ${mb}`;
           } else {
             o.value = String(q.height);
-            o.textContent = `${q.height}p${q.fps > 30 ? q.fps : ''} · ${q.vcodec || 'unknown'} · ${mb}`;
+            o.textContent = `${q.height || '?'}p${q.fps > 30 ? q.fps : ''} · ${q.vcodec || 'codec unknown'} · ${mb}`;
           }
           sel.appendChild(o);
         });
       }
     } catch (e) {
       console.warn("probe_size failed:", e);
-      sel.innerHTML = '<option value="best">Best available</option>';
+      sel.innerHTML = '<option value="best">Best available · size unknown</option>';
+      addLog("Size probe failed — sizes and codecs unavailable: " + e, "warn");
     }
     
+    /* __autoPick */ const firstReal = Array.from(sel.options).find(o => o.value);
+    if (firstReal) sel.value = firstReal.value;
     sel.disabled = false;
     sel.addEventListener("change", checkReady);
     checkReady();
   }
+  async function cancelJob() {
+    const btn = $("cancel-btn");
+    if (btn) btn.disabled = true;
+    addLog("Cancel requested…", "warn");
+    let stopped = false;
+    for (const cmd of ["cancel_batch", "cancel_download", "stop_batch"]) {
+      try { await window.__TAURI__.core.invoke(cmd); stopped = true; break; } catch (e) { /* try next */ }
+    }
+    if (!stopped) addLog("No backend cancel command — the current file may finish.", "warn");
+    const pill = $("status-pill"), pillText = $("status-text");
+    if (pill && pillText) { pill.dataset.status = "cancelled"; pillText.textContent = "Cancelled"; }
+    if (btn) { btn.hidden = true; btn.disabled = false; }
+    const start = $("start-btn");
+    if (start) start.disabled = false;
+    setMode();
+  }
+
+  function wireUtilityControls() {
+    const logBlock = document.getElementById("log-block");
+    const collapseBtn = document.getElementById("log-collapse-btn");
+    if (collapseBtn && logBlock) {
+      collapseBtn.addEventListener("click", () => {
+        const collapsed = logBlock.classList.toggle("is-collapsed");
+        collapseBtn.textContent = collapsed ? "Expand" : "Collapse";
+        collapseBtn.setAttribute("aria-expanded", String(!collapsed));
+      });
+    }
+    const clearBtn = document.getElementById("log-clear-btn");
+    if (clearBtn) {
+      clearBtn.addEventListener("click", () => {
+        const list = $("log-lines");
+        if (list) list.innerHTML = "";
+        const empty = $("log-empty");
+        if (empty) empty.hidden = false;
+      });
+    }
+    const cancelBtn = document.getElementById("cancel-btn");
+    if (cancelBtn) cancelBtn.addEventListener("click", cancelJob);
+  }
+
   window.populateQualityDropdown = populateQualityDropdown;
 
   document.addEventListener("DOMContentLoaded", () => {
@@ -505,6 +550,7 @@
     setupTabs();
     setMode();
     loadSettings();
+    wireUtilityControls();
 
     document.addEventListener("click", (e) => {
       const input = $("url-input");

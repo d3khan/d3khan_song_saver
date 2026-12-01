@@ -5,22 +5,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from core import formats
-from core.events import fail, success
+from core.events import fail, success, warn
 from providers import resolve_input, youtube, ytmusic, ytmusic, ytmusic
-
-def _better_size(f, duration):
-    """Estimate stream size: filesize > approx > bitrate x duration.
-    YouTube DASH streams often lack filesize/filesize_approx entirely,
-    so bitrate x duration is the only way to get a useful number."""
-    if not f:
-        return 0
-    sz = f.get("filesize") or f.get("filesize_approx") or 0
-    if sz:
-        return int(sz)
-    br = f.get("tbr") or f.get("vbr") or f.get("abr")
-    if br and duration:
-        return int(br * 1000 / 8 * duration)
-    return 0
 
 try:
     import search_cache
@@ -47,7 +33,6 @@ def cmd_playlist(url):
         fail(e)
 
 def _norm_vcodec(c):
-    """avc1.640028 -> avc1 ; av01.0.08M.08 -> av01 ; vp09... -> vp9"""
     c = (c or "").lower()
     if c.startswith(("avc1", "h264")): return "avc1"
     if c.startswith("av01"):           return "av01"
@@ -55,8 +40,8 @@ def _norm_vcodec(c):
     if c.startswith(("hev1", "hvc1")): return "hevc"
     return c.split(".")[0] or "unknown"
 
+
 def _norm_acodec(c):
-    """mp4a.40.2 -> aac ; opus -> opus"""
     c = (c or "").lower()
     if c.startswith("mp4a"):   return "aac"
     if c.startswith("opus"):   return "opus"
@@ -65,6 +50,33 @@ def _norm_acodec(c):
     if c.startswith("ac-3"):   return "ac3"
     return c.split(".")[0] or "unknown"
 
+
+def _size_of(f, duration):
+    """(bytes, kind) — kind is exact | estimate | unknown. Never guesses blindly."""
+    if not f:
+        return 0, "unknown"
+    sz = f.get("filesize") or f.get("filesize_approx")
+    if sz:
+        return int(sz), "exact"
+    br = f.get("vbr") or f.get("tbr") or f.get("abr")
+    if br and duration:
+        return int(br * 1000 / 8 * duration), "estimate"
+    return 0, "unknown"
+
+
+def _better_size(f, duration):
+    return _size_of(f, duration)[0]
+
+
+def _combine(v_bytes, v_kind, a_bytes, a_kind):
+    """Video total. If the video stream is unknown, the total is unknown —
+    we must never present the audio size as the size of a video file."""
+    if v_kind == "unknown":
+        return 0, "unknown"
+    kind = "exact" if (v_kind == "exact" and a_kind in ("exact", "unknown")) else "estimate"
+    return v_bytes + a_bytes, kind
+
+
 def cmd_formats(url, quality="best"):
     try:
         info = youtube.formats(url)
@@ -72,18 +84,18 @@ def cmd_formats(url, quality="best"):
         fmts = info.get("formats") or []
         cap  = formats.height_cap(quality)
 
-        # Mirror the downloader's audio choice: bestaudio[ext=m4a] first
         audios = [f for f in fmts
                   if f.get("vcodec") in (None, "none")
                   and (f.get("acodec") or "none") != "none"]
         m4a  = [f for f in audios if f.get("ext") == "m4a"]
         pool = m4a or audios
         best_audio = max(pool, key=lambda x: x.get("abr") or x.get("tbr") or 0) if pool else None
-        best_audio_size = _better_size(best_audio, dur) if best_audio else 0
+        a_bytes, a_kind = _size_of(best_audio, dur)
 
-        best_by_height = {}          # height -> (rank, row)
+        best_by_height = {}
         audio_rows, seen_audio = [], set()
         codecs_seen, excluded = set(), set()
+        unknown_rows = 0
 
         for f in fmts:
             h   = f.get("height")
@@ -94,22 +106,22 @@ def cmd_formats(url, quality="best"):
             if vc not in (None, "none") and h:
                 codec = _norm_vcodec(vc)
                 codecs_seen.add(codec)
-                # H.264 only — old GPU cannot decode AV1/VP9 and the
-                # downloader never selects them, so do not list them.
                 if codec != "avc1":
                     excluded.add(codec)
                     continue
                 if h > cap:
                     continue
-                size = _better_size(f, dur)
-                # yt-dlp 'bestvideo' ranks fps then bitrate at equal height.
-                rank = (f.get("fps") or 0, size)
+                v_bytes, v_kind = _size_of(f, dur)
+                total, kind = _combine(v_bytes, v_kind, a_bytes, a_kind)
+                if kind == "unknown":
+                    unknown_rows += 1
+                rank = (f.get("fps") or 0, v_bytes)
                 cur  = best_by_height.get(h)
                 if cur is None or rank > cur[0]:
                     best_by_height[h] = (rank, {
                         "type": "video", "height": h, "fps": f.get("fps"),
                         "vcodec": codec, "ext": ext,
-                        "size_bytes": size + best_audio_size,
+                        "size_bytes": total, "size_kind": kind,
                     })
 
             elif ac not in (None, "none") and vc in (None, "none") and ext in ("m4a", "webm"):
@@ -119,21 +131,26 @@ def cmd_formats(url, quality="best"):
                 if key in seen_audio:
                     continue
                 seen_audio.add(key)
+                b, k = _size_of(f, dur)
                 audio_rows.append({
                     "type": "audio", "height": 0, "abr": abr,
                     "acodec": codec, "ext": ext,
-                    "size_bytes": _better_size(f, dur),
+                    "size_bytes": b, "size_kind": k,
                 })
 
         video_rows = [v[1] for v in best_by_height.values()]
         video_rows.sort(key=lambda r: r["height"], reverse=True)
         audio_rows.sort(key=lambda r: r["abr"], reverse=True)
 
+        if unknown_rows:
+            warn("%d video tier(s) have no size data — marked unknown, not guessed" % unknown_rows)
+
         best_v = video_rows[0] if video_rows else None
         success(title=info.get("title"), duration_s=dur,
-                estimated_bytes=(best_v["size_bytes"] if best_v else best_audio_size),
+                estimated_bytes=(best_v["size_bytes"] if best_v else a_bytes),
                 codecs_seen=sorted(codecs_seen),
                 excluded_codecs=sorted(excluded),
+                unknown_size_rows=unknown_rows,
                 qualities=audio_rows + video_rows)
     except Exception as e:
         fail(e)
