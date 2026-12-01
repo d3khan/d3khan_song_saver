@@ -203,40 +203,43 @@
     const textarea = $("urls-input");
     const container = $("search-results");
     if (!textarea || !container) return [];
-    const rawText = textarea.value.trim();
-    if (!rawText) return [];
-    const links = rawText.split("\n").map((l) => l.trim()).filter((l) => l !== "");
-    
-    // User Request: If it is a URL, append the suffix. If text, leave it exactly as typed.
-    const processedLinks = links.map(link => {
-      if (/^https?:\/\//i.test(link)) {
-        return link;
-      }
-      return link; 
-    });
-
-    addLog(`Resolving ${processedLinks.length} bulk links...`, "info");
-    container.innerHTML = `<div style="padding: 16px;">Resolving ${processedLinks.length} links...</div>`;
+    const links = Array.from(new Set(
+      textarea.value.split("\n").map((l) => l.trim()).filter(Boolean)
+    ));
+    if (!links.length) return [];
     container.hidden = false;
-    try {
-      const results = await window.__TAURI__.core.invoke("resolve_bulk_input", { inputs: processedLinks });
-      if (!results || results.length === 0) {
-        container.innerHTML = `<div style="padding: 16px;">No results found.</div>`;
-        addLog("No results found for bulk links.", "warn");
-        return [];
-      }
-      addLog(`Found ${results.length} total tracks across all links.`, "success");
-      renderResults(results);
-      if (results.length > 0) {
-        window.populateQualityDropdown(results[0]);
-      }
-      return results;
-    } catch (e) {
-      container.innerHTML = `<div style="padding: 16px;">Error: ${e}</div>`;
-      addLog(`Bulk search error: ${e}`, "error");
+    addLog("Resolving " + links.length + " link(s)...", "info");
+    const all = [];
+    const seen = new Set();
+    let failed = 0;
+    for (let i = 0; i < links.length; i++) {
+      container.innerHTML = '<div style="padding:16px;">Resolving ' + (i + 1) + ' / ' + links.length + '…</div>';
+      try {
+        const r = await window.__TAURI__.core.invoke("resolve_input", {
+          input: links[i], mode: state.mediaMode, limit: 20
+        });
+        if (Array.isArray(r) && r.length) {
+          let added = 0;
+          r.forEach((t) => {
+            if (t && t.id && !seen.has(t.id)) { seen.add(t.id); all.push(t); added++; }
+          });
+          addLog("Link " + (i + 1) + ": " + added + " track(s)", "success");
+        } else { failed++; addLog("Link " + (i + 1) + " returned nothing: " + links[i], "warn"); }
+      } catch (e) { failed++; addLog("Link " + (i + 1) + " failed: " + e, "error"); }
+    }
+    if (!all.length) {
+      container.innerHTML = '<div style="padding:16px;">No results found for any link.</div>';
       return [];
     }
+    addLog("Resolved " + all.length + " track(s) from " + (links.length - failed) + " / " + links.length + " link(s).", "success");
+    renderResults(all);
+    state.selectedTracks = all;
+    checkReady();
+    if (typeof populateBulkDropdown === "function") { await populateBulkDropdown(all); }
+    else if (all[0]) { window.populateQualityDropdown(all[0]); }
+    return all;
   }
+
 
   async function triggerSearch() {
     if (!state.isTauri) return alert("Search requires the Tauri app.");

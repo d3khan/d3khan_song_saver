@@ -1,9 +1,4 @@
-"""Spotify provider — track / album / playlist.
-
-Works with spotifyscraper v2 (plain dicts) and v3 (typed frozen models that
-expose .to_dict()). Every entity is normalised to a dict before use, so a
-library upgrade cannot break resolution again.
-"""
+"""Spotify provider — track / album / playlist, spotifyscraper v2 dicts + v3 models."""
 import os
 import sys
 import dataclasses
@@ -22,7 +17,6 @@ except Exception as e:
 
 
 def _d(obj):
-    """dict | typed model | dataclass -> plain dict."""
     if obj is None:
         return {}
     if isinstance(obj, dict):
@@ -58,60 +52,50 @@ def _names(value):
     return out
 
 
-def _first_image(source):
-    imgs = source.get("images") or source.get("covers") or source.get("thumbnails") or []
-    if isinstance(imgs, list) and imgs:
-        best = _d(imgs[0])
-        url = best.get("url") or best.get("uri")
-        if url:
-            return url
-    for key in ("cover_url", "cover", "thumbnail", "image"):
-        v = source.get(key)
-        if isinstance(v, str) and v.startswith("http"):
-            return v
-        if isinstance(v, dict) and v.get("url"):
-            return v["url"]
-    return None
-
-
 def _cover(d, fallback=None):
-    return _first_image(d) or _first_image(_d(d.get("album"))) or fallback
+    for src in (d, _d(d.get("album"))):
+        imgs = src.get("images") or src.get("covers") or src.get("thumbnails") or []
+        if isinstance(imgs, list) and imgs:
+            u = _d(imgs[0]).get("url")
+            if u:
+                return u
+        for k in ("cover_url", "cover", "thumbnail", "image"):
+            v = src.get(k)
+            if isinstance(v, str) and v.startswith("http"):
+                return v
+    return fallback
 
 
 def _duration(d):
-    for key in ("duration_ms", "durationMs"):
-        if d.get(key):
-            return int(d[key])
+    for k in ("duration_ms", "durationMs"):
+        if d.get(k):
+            return int(d[k])
     if d.get("duration_seconds"):
         return int(float(d["duration_seconds"]) * 1000)
-    if d.get("duration"):
-        v = float(d["duration"])
-        return int(v * 1000) if v < 10000 else int(v)
     return 0
 
 
 def _link(d):
-    url = _d(d.get("external_urls")).get("spotify") or d.get("url") or d.get("uri") or ""
-    if isinstance(url, str) and url.startswith("spotify:"):
-        parts = url.split(":")
-        if len(parts) >= 3:
-            return "https://open.spotify.com/%s/%s" % (parts[1], parts[2])
-    if isinstance(url, str) and url.startswith("http"):
-        return url
-    ident = d.get("id")
-    return "https://open.spotify.com/track/%s" % ident if ident else ""
+    u = _d(d.get("external_urls")).get("spotify") or d.get("url") or d.get("uri") or ""
+    if isinstance(u, str) and u.startswith("spotify:"):
+        p = u.split(":")
+        if len(p) >= 3:
+            return "https://open.spotify.com/%s/%s" % (p[1], p[2])
+    if isinstance(u, str) and u.startswith("http"):
+        return u
+    i = d.get("id")
+    return "https://open.spotify.com/track/%s" % i if i else ""
 
 
-def _track_items(container):
+def _items(container):
     raw = container.get("tracks") or []
     if isinstance(raw, dict):
         raw = raw.get("items") or raw.get("tracks") or []
     out = []
     for entry in raw or []:
         d = _d(entry)
-        inner = d.get("track")
-        if inner is not None:
-            d = _d(inner)
+        if d.get("track") is not None:
+            d = _d(d["track"])
         if d.get("name") or d.get("title"):
             out.append(d)
     return out
@@ -120,10 +104,19 @@ def _track_items(container):
 def _normalise(url):
     u = (url or "").strip().split("?")[0]
     if u.startswith("spotify:"):
-        parts = u.split(":")
-        if len(parts) >= 3:
-            return "https://open.spotify.com/%s/%s" % (parts[1], parts[2])
+        p = u.split(":")
+        if len(p) >= 3:
+            return "https://open.spotify.com/%s/%s" % (p[1], p[2])
     return u
+
+
+def _close(client):
+    fn = getattr(client, "close", None)
+    if callable(fn):
+        try:
+            fn()
+        except Exception:
+            pass
 
 
 class SpotifyProvider:
@@ -140,7 +133,6 @@ class SpotifyProvider:
 
     def tracks(self, url):
         if not AVAILABLE:
-            warn("spotify unavailable")
             return []
         u = _normalise(url)
         client = None
@@ -150,18 +142,17 @@ class SpotifyProvider:
                 d = _d(client.get_track(u))
                 return [self._to_track(d)] if d else []
             if "/album/" in u:
-                album = _d(client.get_album(u))
-                name = album.get("name") or "Album"
-                cover = _cover(album)
-                artists = _names(album.get("artists"))
+                a = _d(client.get_album(u))
+                name = a.get("name") or "Album"
+                cover = _cover(a)
+                artists = _names(a.get("artists"))
                 return [self._to_track(t, i, name, cover, artists, u)
-                        for i, t in enumerate(_track_items(album))]
+                        for i, t in enumerate(_items(a))]
             if "/playlist/" in u:
                 pl = _d(client.get_playlist(u))
                 name = pl.get("name") or "Playlist"
-                cover = _cover(pl)
-                return [self._to_track(t, i, name, cover, None, u)
-                        for i, t in enumerate(_track_items(pl))]
+                return [self._to_track(t, i, name, _cover(pl), None, u)
+                        for i, t in enumerate(_items(pl))]
             warn("unrecognised Spotify URL: %s" % u)
         except Exception as e:
             warn("Spotify resolve failed: %s" % e)
@@ -169,40 +160,27 @@ class SpotifyProvider:
             _close(client)
         return []
 
-    def _to_track(self, track, index=None, folder=None, cover=None,
+    def _to_track(self, t, index=None, folder=None, cover=None,
                   fallback_artists=None, playlist_url=None):
-        d = _d(track)
+        d = _d(t)
         artists = _names(d.get("artists")) or fallback_artists or ["Spotify"]
-        number = (index + 1) if index is not None else d.get("track_number")
         return make_track(
             id=_link(d),
             title=d.get("name") or d.get("title") or "",
             artists=artists,
             cover_url=_cover(d, cover),
             duration_ms=_duration(d),
-            track_number=number,
+            track_number=(index + 1) if index is not None else d.get("track_number"),
             folder_name=folder,
             playlist_url=playlist_url,
             source_kind="spotify",
         )
 
 
-def _close(client):
-    if client is None:
-        return
-    fn = getattr(client, "close", None)
-    if callable(fn):
-        try:
-            fn()
-        except Exception:
-            pass
-
-
 PROVIDER = SpotifyProvider()
 
 
 def search(query, limit=20):
-    """Search Spotify for tracks (v3 returns a typed SearchResults)."""
     if not AVAILABLE:
         return []
     client = None
