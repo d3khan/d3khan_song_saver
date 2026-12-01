@@ -292,7 +292,11 @@
         if (input) input.value = `${track.title} - ${track.artist}`;
         addLog(`Selected: ${track.title}`, "success");
         
+        if (state.selectedTracks.length > 1) {
+        populateBulkDropdown(state.selectedTracks);
+      } else {
         window.populateQualityDropdown(state.selectedTracks[0]);
+      }
         checkReady();
       });
 
@@ -357,7 +361,11 @@
     }
 
     if (state.selectedTracks.length > 0) {
-      window.populateQualityDropdown(state.selectedTracks[0]);
+      if (state.selectedTracks.length > 1) {
+        populateBulkDropdown(state.selectedTracks);
+      } else {
+        window.populateQualityDropdown(state.selectedTracks[0]);
+      }
     }
     
     persistSettings();
@@ -588,4 +596,67 @@
     const sel = document.getElementById("quality-select");
     if (sel && sel.parentElement) sel.parentElement.style.display = "none";
   });
+
+
+function populateBulkDropdown(tracks) {
+  const sel = document.getElementById("quality-select");
+  if (!sel) return;
+  
+  sel.innerHTML = '<option value="">Select quality...</option>';
+  
+  // Aggregate quality options from all tracks
+  const qualityMap = new Map();
+  let totalSizes = new Map();
+  
+  tracks.forEach(track => {
+    if (track.qualities && Array.isArray(track.qualities)) {
+      track.qualities.forEach(q => {
+        const key = q.quality_id || q.itag;
+        if (!qualityMap.has(key)) {
+          qualityMap.set(key, {
+            ...q,
+            totalSize: 0,
+            trackCount: 0
+          });
+        }
+        const entry = qualityMap.get(key);
+        entry.totalSize += q.size_bytes || 0;
+        entry.trackCount++;
+        totalSizes.set(key, (totalSizes.get(key) || 0) + (q.size_bytes || 0));
+      });
+    }
+  });
+  
+  // Sort by quality (height for video, bitrate for audio)
+  const sorted = Array.from(qualityMap.values()).sort((a, b) => {
+    if (state.mediaMode === "video") {
+      return (b.height || 0) - (a.height || 0);
+    } else {
+      return (b.abr || b.tbr || 0) - (a.abr || a.tbr || 0);
+    }
+  });
+  
+  sorted.forEach(q => {
+    const opt = document.createElement("option");
+    const sizeMB = (q.totalSize / (1024 * 1024)).toFixed(1);
+    
+    if (state.mediaMode === "video") {
+      opt.value = q.quality_id || q.itag;
+      opt.textContent = `${q.height}p · ${q.ext || 'mp4'} · ${sizeMB} MB (${q.trackCount} tracks)`;
+    } else {
+      const bitrate = q.abr || q.tbr || '?';
+      opt.value = q.quality_id || q.itag;
+      opt.textContent = `${bitrate}kbps · ${q.ext || 'opus'} · ${sizeMB} MB (${q.trackCount} tracks)`;
+    }
+    
+    opt.dataset.size = q.totalSize;
+    sel.appendChild(opt);
+  });
+  
+  if (sel.options.length > 1) {
+    sel.value = sel.options[1].value;
+  }
+}
+
+
 })();
