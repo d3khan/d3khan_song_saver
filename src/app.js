@@ -8,6 +8,8 @@
     mode: "download",
     mediaMode: "audio",
     isBulkRunning: false,
+    sizeCache: {},
+    probeGen: 0,
   };
 
   let syncDeleteCountdown = null;
@@ -203,39 +205,211 @@
     const textarea = $("urls-input");
     const container = $("search-results");
     if (!textarea || !container) return [];
-    const rawText = textarea.value.trim();
-    if (!rawText) return [];
-    const links = rawText.split("\n").map((l) => l.trim()).filter((l) => l !== "");
-    
-    // User Request: If it is a URL, append the suffix. If text, leave it exactly as typed.
-    const processedLinks = links.map(link => {
-      if (/^https?:\/\//i.test(link)) {
-        return link;
-      }
-      return link; 
-    });
-
-    addLog(`Resolving ${processedLinks.length} bulk links...`, "info");
-    container.innerHTML = `<div style="padding: 16px;">Resolving ${processedLinks.length} links...</div>`;
+    const links = Array.from(new Set(
+      textarea.value.split("\n").map((l) => l.trim()).filter(Boolean)
+    ));
+    if (!links.length) return [];
     container.hidden = false;
-    try {
-      const results = await window.__TAURI__.core.invoke("resolve_bulk_input", { inputs: processedLinks });
-      if (!results || results.length === 0) {
-        container.innerHTML = `<div style="padding: 16px;">No results found.</div>`;
-        addLog("No results found for bulk links.", "warn");
-        return [];
+    addLog("Resolving " + links.length + " link(s)...", "info");
+    const all = [];
+    const seen = new Set();
+    let failed = 0;
+    for (let i = 0; i < links.length; i++) {
+      container.innerHTML = '<div style="padding:16px;">Resolving ' + (i + 1) + ' / ' + links.length + '…</div>';
+      try {
+        const r = await window.__TAURI__.core.invoke("resolve_input", {
+          input: links[i], mode: state.mediaMode, limit: 20
+        });
+        if (Array.isArray(r) && r.length) {
+          let added = 0;
+          r.forEach((t) => {
+            if (t && t.id && !seen.has(t.id)) { seen.add(t.id); all.push(t); added++; }
+          });
+          addLog("Link " + (i + 1) + ": " + added + " track(s)", "success");
+        } else {
+          failed++;
+          addLog("Link " + (i + 1) + " returned nothing: " + links[i], "warn");
+        }
+      } catch (e) {
+        failed++;
+        addLog("Link " + (i + 1) + " failed: " + e, "error");
       }
-      addLog(`Found ${results.length} total tracks across all links.`, "success");
-      renderResults(results);
-      if (results.length > 0) {
-        window.populateQualityDropdown(results[0]);
-      }
-      return results;
-    } catch (e) {
-      container.innerHTML = `<div style="padding: 16px;">Error: ${e}</div>`;
-      addLog(`Bulk search error: ${e}`, "error");
+    }
+    if (!all.length) {
+      container.innerHTML = '<div style="padding:16px;">No results found for any link.</div>';
+      addLog("No tracks resolved from " + links.length + " link(s).", "warn");
       return [];
     }
+    addLog("Resolved " + all.length + " track(s) from " + (links.length - failed) +
+           " / " + links.length + " link(s).", "success");
+    renderResults(all);
+    state.selectedTracks = all;
+    checkReady();
+    await populateBulkDropdown(all);
+    return all;
+  }
+
+
+  function ensureTotalEl() {
+    let el = document.getElementById("quality-total");
+    if (el) return el;
+    const sel = document.getElementById("quality-select");
+    if (!sel || !sel.parentElement) return null;
+    el = document.createElement("p");
+    el.id = "quality-total";
+    el.className = "field-note";
+    sel.parentElement.appendChild(el);
+    return el;
+  }
+
+  function setTotalText(t) {
+    const el = ensureTotalEl();
+    if (el) { el.hidden = false; el.textContent = t; }
+  }
+
+  function pickRow(rows, mode, value) {
+    const list = (rows || []).filter((q) => mode === "audio" ? q.type === "audio" : q.type === "video");
+    if (!list.length) return null;
+    const n = parseInt(value, 10);
+    if (!isNaN(n)) {
+      const key = mode === "audio" ? "abr" : "height";
+      const exact = list.find((q) => q[key] === n);
+      if (exact) return exact;
+      const lower = list.filter((q) => q[key] <= n).sort((a, b) => b[key] - a[key])[0];
+      if (lower) return lower;
+    }
+    return list.slice().sort((a, b) => (mode === "audio" ? (b.abr - a.abr) : (b.height - a.height)))[0];
+  }
+
+  function updateTotal() {
+    const el = ensureTotalEl();
+    if (!el) return;
+    const tracks = state.selectedTracks || [];
+    if (!tracks.length) { el.textContent = ""; el.hidden = true; return; }
+    el.hidden = false;
+    const sel = document.getElementById("quality-select");
+    const val = sel ? sel.value : "";
+    const mode = state.mediaMode;
+    let bytes = 0, unknown = 0, est = false;
+    tracks.forEach((t) => {
+      const row = pickRow(state.sizeCache[t.id], mode, val);
+      if (!row || !row.size_bytes) { unknown++; return; }
+      bytes += Number(row.size_bytes) || 0;
+      if (row.size_kind === "estimate") est = true;
+    });
+    const mb = (bytes / 1048576).toFixed(1);
+    const label = mode === "video" ? (val ? val + "p" : "best") : (val ? val + " kbps" : "best");
+    let txt = tracks.length + " track" + (tracks.length > 1 ? "s" : "") + " · " +
+              (est ? "≈ " : "") + mb + " MB total at " + label;
+    if (unknown) txt += " · " + unknown + " unpriced";
+    el.textContent = txt;
+  }
+
+  async function probeAll(tracks) {
+    const gen = ++state.probeGen;
+    const list = (tracks || []).filter((t) => t && t.id);
+    for (let i = 0; i < list.length; i++) {
+      if (gen !== state.probeGen) return;
+      const t = list[i];
+      if (state.sizeCache[t.id]) continue;
+      setTotalText("Pricing " + (i + 1) + " / " + list.length + "…");
+      try {
+        const r = await window.__TAURI__.core.invoke("probe_size", { url: t.id, quality: "best" });
+        state.sizeCache[t.id] = (r && r.qualities) || [];
+      } catch (e) {
+        state.sizeCache[t.id] = [];
+        addLog("Size probe failed for " + (t.title || t.id), "warn");
+      }
+    }
+    if (gen === state.probeGen) updateTotal();
+  }
+
+  function collectTiers(tracks, mode) {
+    const tiers = new Map();
+    (tracks || []).forEach((t) => {
+      const rows = (state.sizeCache[t.id] || []).filter((q) =>
+        mode === "audio" ? q.type === "audio" : q.type === "video");
+      rows.forEach((q) => {
+        const key = mode === "audio" ? q.abr : q.height;
+        if (key != null && !tiers.has(key)) tiers.set(key, q);
+      });
+    });
+    return Array.from(tiers.values()).sort((a, b) =>
+      mode === "audio" ? (b.abr - a.abr) : (b.height - a.height));
+  }
+
+  function sumTier(tracks, mode, tier) {
+    const val = String(mode === "audio" ? tier.abr : tier.height);
+    let bytes = 0, unknown = 0, est = false;
+    (tracks || []).forEach((t) => {
+      const row = pickRow(state.sizeCache[t.id], mode, val);
+      if (!row || !row.size_bytes) { unknown++; return; }
+      bytes += Number(row.size_bytes) || 0;
+      if (row.size_kind === "estimate") est = true;
+    });
+    return { bytes: bytes, unknown: unknown, est: est };
+  }
+
+  async function populateBulkDropdown(tracks) {
+    const sel = document.getElementById("quality-select");
+    if (!sel) return;
+    const box = sel.parentElement;
+    if (box) box.style.display = "";
+    sel.innerHTML = '<option value="">Checking sizes...</option>';
+    sel.disabled = true;
+    await probeAll(tracks);
+    const mode = state.mediaMode;
+    const tiers = collectTiers(tracks, mode);
+    sel.innerHTML = '<option value="">Select quality...</option>';
+    if (!tiers.length) {
+      const o = document.createElement("option");
+      o.value = "best";
+      o.textContent = (mode === "video" ? "Best available video" : "Best available audio") + " · size unknown";
+      sel.appendChild(o);
+    } else {
+      tiers.forEach((q) => {
+        const o = document.createElement("option");
+        const sm = sumTier(tracks, mode, q);
+        const mb = sm.bytes ? (sm.bytes / 1048576).toFixed(1) + " MB" : "size unknown";
+        const sizeTxt = sm.bytes ? (sm.est ? "≈ " + mb : mb) : mb;
+        const suffix = sm.unknown ? " · " + sm.unknown + " unpriced" : "";
+        const count = " (" + tracks.length + " tracks)";
+        if (mode === "audio") {
+          o.value = String(q.abr || "best");
+          o.textContent = (q.abr || "?") + " kbps · " + (q.acodec || q.ext || "codec unknown") +
+            " · " + sizeTxt + " total" + count + suffix;
+        } else {
+          o.value = String(q.height);
+          o.textContent = (q.height || "?") + "p · " + (q.vcodec || "codec unknown") +
+            " · " + sizeTxt + " total" + count + suffix;
+        }
+        sel.appendChild(o);
+      });
+    }
+    sel.disabled = false;
+    sel.addEventListener("change", checkReady);
+    sel.addEventListener("change", updateTotal);
+    checkReady();
+    updateTotal();
+  }
+
+  function setupBulkFind() {
+    const actions = document.querySelector(".actions");
+    if (!actions || document.getElementById("bulk-find-btn")) return;
+    const startBtn = document.getElementById("start-btn");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.id = "bulk-find-btn";
+    btn.className = "btn secondary";
+    btn.textContent = "Find links";
+    btn.title = "Resolve every link, price all tracks, and show totals per quality";
+    if (startBtn) actions.insertBefore(btn, startBtn); else actions.appendChild(btn);
+    btn.addEventListener("click", () => { if (isBulkMode()) triggerSearch(); });
+    const sync = () => { btn.hidden = !isBulkMode(); };
+    document.getElementById("tab-single")?.addEventListener("click", sync);
+    document.getElementById("tab-bulk")?.addEventListener("click", sync);
+    document.addEventListener("click", () => setTimeout(sync, 0), true);
+    sync();
   }
 
   async function triggerSearch() {
@@ -289,7 +463,11 @@
         if (input) input.value = `${track.title} - ${track.artist}`;
         addLog(`Selected: ${track.title}`, "success");
         
+        if (bulk) {
+        populateBulkDropdown(state.selectedTracks);
+        } else {
         window.populateQualityDropdown(state.selectedTracks[0]);
+        }
         checkReady();
       });
 
@@ -353,7 +531,9 @@
       }
     }
 
-    if (state.selectedTracks.length > 0) {
+    if (state.selectedTracks.length > 1) {
+      populateBulkDropdown(state.selectedTracks);
+    } else if (state.selectedTracks.length > 0) {
       window.populateQualityDropdown(state.selectedTracks[0]);
     }
     
@@ -582,6 +762,7 @@
       closeSyncDeleteModal();
     });
     
+    setupBulkFind();
     const sel = document.getElementById("quality-select");
     if (sel && sel.parentElement) sel.parentElement.style.display = "none";
   });
