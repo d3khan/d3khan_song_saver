@@ -1,4 +1,5 @@
 pub mod batch;
+pub mod pot_server;
 pub mod commands;
 pub mod download;
 pub mod metadata;
@@ -21,7 +22,7 @@ pub fn run() {
         .plugin(tauri_plugin_shell::init())
         .setup(|app| {
         // --- private Node runtime for PO tokens ---
-        let _pot = // pot_server::PotServer::start(app.handle()); // module removed
+        let _pot = pot_server::PotServer::start(app.handle());
         if _pot.is_some() {
             // SAFETY: runs in `.setup()` on the main thread before Tauri's async
             // runtime threads are spawned. No other thread can be doing a
