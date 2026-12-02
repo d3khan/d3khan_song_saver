@@ -174,8 +174,13 @@ def runtime_opts():
         if os.path.isfile(cfgp):
             with open(cfgp) as fh:
                 cc = json.load(fh)
-            if cc.get("browser"):
-                opts["cookiesfrombrowser"] = (cc["browser"], cc.get("profile"), None, None)
+            _b = cc.get("browser")
+            if _b == "auto":
+                _b, _p = _detect_browser()
+            else:
+                _p = cc.get("profile")
+            if _b:
+                opts["cookiesfrombrowser"] = (_b, _p, None, None)
             if cc.get("cookiefile") and os.path.isfile(cc["cookiefile"]):
                 opts["cookiefile"] = cc["cookiefile"]
     except Exception:
