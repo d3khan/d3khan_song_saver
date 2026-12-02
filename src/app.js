@@ -8,6 +8,8 @@
     mode: "download",
     mediaMode: "audio",
     isBulkRunning: false,
+    sizeCache: {},
+    probeGen: 0,
   };
 
   let syncDeleteCountdown = null;
@@ -241,6 +243,93 @@
   }
 
 
+  function ensureTotalEl() {
+    let el = document.getElementById("quality-total");
+    if (el) return el;
+    const sel = document.getElementById("quality-select");
+    if (!sel || !sel.parentElement) return null;
+    el = document.createElement("p");
+    el.id = "quality-total";
+    el.className = "field-note";
+    sel.parentElement.appendChild(el);
+    return el;
+  }
+  function setTotalText(t) {
+    const el = ensureTotalEl();
+    if (el) { el.hidden = false; el.textContent = t; }
+  }
+  function pickRow(rows, mode, value) {
+    const list = (rows || []).filter((q) => mode === "audio" ? q.type === "audio" : q.type === "video");
+    if (!list.length) return null;
+    const n = parseInt(value, 10);
+    if (!isNaN(n)) {
+      const key = mode === "audio" ? "abr" : "height";
+      const exact = list.find((q) => q[key] === n);
+      if (exact) return exact;
+      const lower = list.filter((q) => q[key] <= n).sort((a, b) => b[key] - a[key])[0];
+      if (lower) return lower;
+    }
+    return list.slice().sort((a, b) => (mode === "audio" ? (b.abr - a.abr) : (b.height - a.height)))[0];
+  }
+  function updateTotal() {
+    const el = ensureTotalEl();
+    if (!el) return;
+    const tracks = state.selectedTracks || [];
+    if (!tracks.length) { el.textContent = ""; el.hidden = true; return; }
+    el.hidden = false;
+    const sel = document.getElementById("quality-select");
+    const val = sel ? sel.value : "";
+    const mode = state.mediaMode;
+    let bytes = 0, unknown = 0, est = false;
+    tracks.forEach((t) => {
+      const row = pickRow(state.sizeCache[t.id], mode, val);
+      if (!row || !row.size_bytes) { unknown++; return; }
+      bytes += Number(row.size_bytes) || 0;
+      if (row.size_kind === "estimate") est = true;
+    });
+    const mb = (bytes / 1048576).toFixed(1);
+    const label = mode === "video" ? (val ? val + "p" : "best") : (val ? val + " kbps" : "best");
+    let txt = tracks.length + " track" + (tracks.length > 1 ? "s" : "") + " · " +
+              (est ? "≈ " : "") + mb + " MB total at " + label;
+    if (unknown) txt += " · " + unknown + " unpriced";
+    el.textContent = txt;
+  }
+  async function probeAll(tracks) {
+    const gen = ++state.probeGen;
+    const list = (tracks || []).filter((t) => t && t.id);
+    for (let i = 0; i < list.length; i++) {
+      if (gen !== state.probeGen) return;
+      const t = list[i];
+      if (state.sizeCache[t.id]) continue;
+      setTotalText("Pricing " + (i + 1) + " / " + list.length + "…");
+      try {
+        const r = await window.__TAURI__.core.invoke("probe_size", { url: t.id, quality: "best" });
+        state.sizeCache[t.id] = (r && r.qualities) || [];
+      } catch (e) {
+        state.sizeCache[t.id] = [];
+        addLog("Size probe failed for " + (t.title || t.id), "warn");
+      }
+    }
+    if (gen === state.probeGen) updateTotal();
+  }
+  function setupBulkFind() {
+    const actions = document.querySelector(".actions");
+    if (!actions || document.getElementById("bulk-find-btn")) return;
+    const startBtn = document.getElementById("start-btn");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.id = "bulk-find-btn";
+    btn.className = "btn secondary";
+    btn.textContent = "Find links";
+    btn.title = "Resolve every link, price all tracks, and show totals per quality";
+    if (startBtn) actions.insertBefore(btn, startBtn); else actions.appendChild(btn);
+    btn.addEventListener("click", () => { if (isBulkMode()) triggerSearch(); });
+    const sync = () => { btn.hidden = !isBulkMode(); };
+    document.getElementById("tab-single")?.addEventListener("click", sync);
+    document.getElementById("tab-bulk")?.addEventListener("click", sync);
+    document.addEventListener("click", () => setTimeout(sync, 0), true);
+    sync();
+  }
   async function triggerSearch() {
     if (!state.isTauri) return alert("Search requires the Tauri app.");
     state.selectedTracks = [];
@@ -472,6 +561,7 @@
 
     sel.innerHTML = '<option value="">Checking sizes...</option>';
     sel.disabled = true;
+  await probeAll(tracks);
     
     try {
       // Tauri command routes this to searcher.py --formats
@@ -516,6 +606,7 @@
     
     sel.disabled = false;
     sel.addEventListener("change", checkReady);
+  sel.addEventListener("change", updateTotal);
     checkReady();
   }
   async function cancelJob() {
