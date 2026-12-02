@@ -50,3 +50,17 @@ spotify_meta.spec
 build_scripts/
 *.spec
 *.pyc
+.backups_*/
+dist/
+build/
+*.spec
+verify_and_test.sh
+create_pot_server.sh
+build_rust.sh
+fix_*.sh
+check_*.sh
+test_*.sh
+confirm_*.sh
+diag_*.sh
+isolate_*.sh
+why_*.sh
