@@ -76,41 +76,17 @@ jobs:
       - name: Build searcher sidecar
         shell: bash
         run: |
-          COLLECT="--collect-all ytmusicapi --collect-all yt_dlp"
-          if python -c "import yt_dlp_ejs" 2>/dev/null; then COLLECT="$COLLECT --collect-all yt_dlp_ejs"; fi
+          COLLECT="--collect-all ytmusicapi --collect-all yt_dlp --collect-submodules yt_dlp_plugins --collect-all jeepney --collect-all secretstorage"
+          if python -c "import yt_dlp_ejs" 2>/dev/null; then COLLECT="$COLLECT --collect-all yt_dlp_ejs --collect-submodules yt_dlp_plugins --collect-all jeepney --collect-all secretstorage"; fi
           pyinstaller --onefile --noupx --clean --name searcher $COLLECT src-tauri/python/searcher.py
       - name: Build downloader sidecar
         shell: bash
         run: |
-          COLLECT="--collect-all ytmusicapi --collect-all yt_dlp"
-          if python -c "import yt_dlp_ejs" 2>/dev/null; then COLLECT="$COLLECT --collect-all yt_dlp_ejs"; fi
+          COLLECT="--collect-all ytmusicapi --collect-all yt_dlp --collect-submodules yt_dlp_plugins --collect-all jeepney --collect-all secretstorage"
+          if python -c "import yt_dlp_ejs" 2>/dev/null; then COLLECT="$COLLECT --collect-all yt_dlp_ejs --collect-submodules yt_dlp_plugins --collect-all jeepney --collect-all secretstorage"; fi
           pyinstaller --onefile --noupx --clean --name downloader $COLLECT src-tauri/python/downloader.py
       - name: Prepare sidecars (Windows)
-        if: matrix.platform == 'windows-latest'
-        shell: bash
-        run: |
-          mkdir -p src-tauri/binaries
-          cp dist/searcher.exe      src-tauri/binaries/searcher-x86_64-pc-windows-msvc.exe
-          cp dist/downloader.exe    src-tauri/binaries/downloader-x86_64-pc-windows-msvc.exe
-
-        if: matrix.platform == 'windows-latest'
-        shell: bash
-        run: |
-          mkdir -p src-tauri/binaries
-          cp dist/downloader.exe    src-tauri/binaries/downloader-x86_64-pc-windows-msvc.exe
       - name: Prepare sidecars (Ubuntu)
-        if: matrix.platform == 'ubuntu-22.04'
-        run: |
-          mkdir -p src-tauri/binaries
-          cp dist/searcher          src-tauri/binaries/searcher-x86_64-unknown-linux-gnu
-          cp dist/downloader        src-tauri/binaries/downloader-x86_64-unknown-linux-gnu
-          chmod +x src-tauri/binaries/*
-
-        if: matrix.platform == 'ubuntu-22.04'
-        run: |
-          mkdir -p src-tauri/binaries
-          cp dist/downloader    src-tauri/binaries/downloader-x86_64-unknown-linux-gnu
-          chmod +x src-tauri/binaries/*
       - name: Build and Release Tauri App
         uses: tauri-apps/tauri-action@v0
         env:
