@@ -4,6 +4,7 @@ Single video URLs use FULL extraction (extract_flat returns a stub for
 music.youtube.com watch pages). Search and playlists stay flat for speed.
 """
 import re
+import sys
 import yt_dlp
 
 from .base import Provider, make_track
@@ -80,6 +81,52 @@ def _ytm_meta(vid):
         return None
 
 
+def _find_node():
+    """Locate the bundled Node runtime (dev tree or frozen sidecar)."""
+    import os
+    here = os.path.dirname(os.path.abspath(__file__))
+    root = os.path.dirname(os.path.dirname(here))
+    try:
+        arch = os.uname().machine
+    except Exception:
+        arch = "x86_64"
+    names = ["d3khan-node-%s-unknown-linux-gnu" % arch, "d3khan-node"]
+    exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+    roots = [os.path.join(root, "binaries"),
+             os.path.join(os.getcwd(), "src-tauri", "binaries"),
+             exe_dir, os.path.join(exe_dir, "binaries")]
+    for r in roots:
+        for n in names:
+            p = os.path.join(r, n)
+            if os.path.isfile(p) and os.access(p, os.X_OK):
+                return p
+    return None
+
+
+def runtime_opts():
+    """Point yt-dlp at the bundled Node (EJS) and the PO-token server."""
+    import os
+    opts = {}
+    node = _find_node()
+    if node:
+        opts["js_runtimes"] = {"node": {"path": node}}
+        # Let yt-dlp's own parser tell us the real param name, version-proof.
+        try:
+            parsed = yt_dlp.parse_options(["--js-runtimes", "node:%s" % node])
+            if isinstance(parsed, tuple):
+                parsed = parsed[1]
+            for k, v in vars(parsed).items():
+                if "js_runtime" in k and v:
+                    opts[k] = v
+        except Exception:
+            pass
+    url = os.environ.get("YTDLP_POT_URL")
+    if url:
+        ea = opts.setdefault("extractor_args", {})
+        ea.setdefault("youtubepot-bgutilhttp", {"base_url": [url]})
+    return opts
+
+
 def search(query: str, limit: int = 20):
     opts = dict(FLAT, noplaylist=True)
     with yt_dlp.YoutubeDL(opts) as ydl:
@@ -126,7 +173,12 @@ def single(url: str):
 
 def formats(url: str):
     opts = {"quiet": True, "no_warnings": True, "skip_download": True,
-            "noplaylist": True, "socket_timeout": 30, "force_ipv4": True}
+            "noplaylist": True, "socket_timeout": 15, "retries": 2,
+            "extractor_retries": 1, "force_ipv4": True}
+    try:
+        opts.update(runtime_opts())
+    except Exception:
+        pass
     with yt_dlp.YoutubeDL(opts) as ydl:
         return ydl.extract_info(url, download=False)
 

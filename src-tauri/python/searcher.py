@@ -156,6 +156,27 @@ def cmd_formats(url, quality="best"):
         fail(e)
 
 
+def _formats_bounded(url, quality="best", seconds=25):
+    """Always emit a result or a failure within `seconds` so the UI never hangs."""
+    import threading
+    done = threading.Event()
+    def work():
+        try:
+            cmd_formats(url, quality)
+        except Exception as e:
+            fail(e)
+        finally:
+            done.set()
+    threading.Thread(target=work, daemon=True).start()
+    if not done.wait(seconds):
+        fail("size probe timed out after %ss (YouTube slow or rate-limited)" % seconds)
+    try:
+        sys.stdout.flush()
+    except Exception:
+        pass
+    os._exit(0)
+
+
 def main():
     a = sys.argv[1:]
     if not a:
@@ -175,7 +196,7 @@ def main():
     elif a[0] == "--playlist":
         cmd_playlist(a[1] if len(a) > 1 else "")
     elif a[0] == "--formats":
-        cmd_formats(a[1] if len(a) > 1 else "", a[2] if len(a) > 2 else "best")
+        _formats_bounded(a[1] if len(a) > 1 else "", a[2] if len(a) > 2 else "best")
 
 if __name__ == "__main__":
     main()

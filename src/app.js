@@ -553,62 +553,67 @@
     const sel = document.getElementById("quality-select");
     if (!sel) return;
     const box = sel.parentElement;
-    if (!track) { 
-      if (box) box.style.display = "none"; 
-      return; 
-    }
+    if (!track || !track.id) { if (box) box.style.display = "none"; return; }
     if (box) box.style.display = "";
-
+    const gen = ++state.probeGen;
+    const mode = state.mediaMode;
+    const label = mode === "video" ? "video" : "audio";
     sel.innerHTML = '<option value="">Checking sizes...</option>';
     sel.disabled = true;
-  await probeAll(tracks);
-    
-    try {
-      // Tauri command routes this to searcher.py --formats
-      const r = await window.__TAURI__.core.invoke("probe_size", { url: track.id, quality: "best" });
-      const qs = (r && r.qualities) || [];
-      
-      sel.innerHTML = '<option value="">Select quality...</option>';
-      
-      const filteredQs = qs.filter(q => {
-        if (state.mediaMode === "audio") {
-          return q.type === "audio" || (!q.height && (q.vcodec === "none" || !q.vcodec));
-        }
-        return q.type === "video" || (q.height > 0);
-      });
 
-      if (!filteredQs.length) {
-        const o = document.createElement("option");
-        o.value = "best"; 
-        o.textContent = (state.mediaMode === "video" ? "Best available video" : "Best available audio") + " · size unknown";
-        sel.appendChild(o);
-      } else {
-        filteredQs.forEach((q) => {
-          const o = document.createElement("option");
-          const mb = sizeLabel(q);
-          
-          if (state.mediaMode === "audio") {
-            o.value = String(q.abr || "best");
-            o.textContent = `${q.abr || '?'} kbps · ${q.acodec || q.ext || 'codec unknown'} · ${mb}`;
-          } else {
-            o.value = String(q.height);
-            o.textContent = `${q.height || '?'}p${q.fps > 30 ? q.fps : ''} · ${q.vcodec || 'codec unknown'} · ${mb}`;
-          }
-          sel.appendChild(o);
-        });
-      }
-    } catch (e) {
-      console.warn("probe_size failed:", e);
-      sel.innerHTML = '<option value="best">Best available · size unknown</option>';
-      addLog("Size probe failed — sizes and codecs unavailable: " + e, "warn");
+    const finish = (html) => {
+      if (gen !== state.probeGen) return;
+      sel.innerHTML = html;
+      sel.disabled = false;
+      sel.addEventListener("change", checkReady);
+      if (typeof updateTotal === "function") { sel.addEventListener("change", updateTotal); updateTotal(); }
+      checkReady();
+    };
+    const fallback = (why) => {
+      addLog("Size probe: " + why + " — best available " + label + " still downloadable.", "warn");
+      finish('<option value="best">Best available ' + label + ' · size unknown</option>');
+    };
+
+    if (!/^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be)\//i.test(track.id)) {
+      fallback("source is not a YouTube link");
+      return;
     }
-    
-    
-    sel.disabled = false;
-    sel.addEventListener("change", checkReady);
-  sel.addEventListener("change", updateTotal);
-    checkReady();
+
+    const timer = new Promise((res) => setTimeout(() => res({ __timeout: true }), 30000));
+    let r;
+    try {
+      r = await Promise.race([
+        window.__TAURI__.core.invoke("probe_size", { url: track.id, quality: "best" }),
+        timer
+      ]);
+    } catch (e) { fallback("failed: " + e); return; }
+    if (gen !== state.probeGen) return;
+    if (r && r.__timeout) { fallback("timed out after 30s"); return; }
+
+    const qs = (r && r.qualities) || [];
+    const rows = qs.filter((q) => mode === "audio"
+      ? (q.type === "audio" || (!q.height && (q.vcodec === "none" || !q.vcodec)))
+      : (q.type === "video" || q.height > 0));
+    if (!rows.length) { fallback("no " + label + " formats returned"); return; }
+
+    let html = '<option value="">Select quality...</option>';
+    rows.forEach((q) => {
+      const bytes = Number(q.size_bytes) || 0;
+      const mb = bytes ? (bytes / 1048576).toFixed(1) + " MB" : "size unknown";
+      const size = (bytes && q.size_kind === "estimate") ? "≈ " + mb : mb;
+      if (mode === "audio") {
+        html += '<option value="' + String(q.abr || "best") + '">' + (q.abr || "?") +
+                " kbps · " + (q.acodec || q.ext || "codec unknown") + " · " + size + "</option>";
+      } else {
+        const fps = (q.fps || 0) > 30 ? String(q.fps) : "";
+        html += '<option value="' + String(q.height) + '">' + (q.height || "?") + "p" + fps +
+                " · " + (q.vcodec || "codec unknown") + " · " + size + "</option>";
+      }
+    });
+    if (state.sizeCache) state.sizeCache[track.id] = qs;
+    finish(html);
   }
+
   async function cancelJob() {
     const btn = $("cancel-btn");
     if (btn) btn.disabled = true;
