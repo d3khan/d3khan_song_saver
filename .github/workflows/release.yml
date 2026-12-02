@@ -136,6 +136,25 @@ jobs:
             echo "  ✓ Windows ffmpeg downloaded"
           fi
 
+      - name: Download bundled Node
+        shell: bash
+        run: |
+          mkdir -p src-tauri/binaries
+          NODE_VER=20.18.1
+          if [ "${{ matrix.platform }}" = "ubuntu-22.04" ]; then
+            curl -fsSL "https://nodejs.org/dist/v${NODE_VER}/node-v${NODE_VER}-linux-x64.tar.xz" -o /tmp/node.tar.xz
+            tar -xJf /tmp/node.tar.xz -C /tmp
+            cp "/tmp/node-v${NODE_VER}-linux-x64/bin/node" src-tauri/binaries/d3khan-node-x86_64-unknown-linux-gnu
+            chmod +x src-tauri/binaries/d3khan-node-x86_64-unknown-linux-gnu
+            echo "  Linux node placed"
+          else
+            curl -fsSL "https://nodejs.org/dist/v${NODE_VER}/node-v${NODE_VER}-win-x64.zip" -o /tmp/node.zip
+            unzip -q /tmp/node.zip -d /tmp
+            cp "/tmp/node-v${NODE_VER}-win-x64/node.exe" src-tauri/binaries/d3khan-node-x86_64-pc-windows-msvc.exe
+            echo "  Windows node placed"
+          fi
+          ls -la src-tauri/binaries/ | grep -E 'ffmpeg|node' || true
+
       - name: Build and Release Tauri App
         uses: tauri-apps/tauri-action@v0
         env:
