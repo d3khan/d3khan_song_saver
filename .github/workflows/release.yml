@@ -50,6 +50,7 @@ jobs:
           chmod +x src-tauri/resources/pot-server/server/build/main.js || true
 
       - name: Build searcher sidecar
+        shell: bash
         run: |
           pyinstaller --onefile --noupx --clean --name searcher \
             --collect-all yt_dlp \
@@ -75,6 +76,7 @@ jobs:
             src-tauri/python/searcher.py
 
       - name: Build downloader sidecar
+        shell: bash
         run: |
           pyinstaller --onefile --noupx --clean --name downloader \
             --collect-all yt_dlp \
