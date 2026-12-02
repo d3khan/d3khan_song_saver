@@ -41,7 +41,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install pyinstaller
-          pip install yt-dlp ytmusicapi spotify-scraper bgutil-ytdlp-pot-provider httpx httpcore anyio jeepney secretstorage Cryptodome websockets requests urllib3 mutagen brotli certifi curl_cffi
+          pip install yt-dlp ytmusicapi spotify-scraper bgutil-ytdlp-pot-provider httpx httpcore anyio jeepney secretstorage pycryptodome websockets requests urllib3 mutagen brotli certifi curl_cffi
 
       - name: Make bundled binaries executable (Linux)
         if: matrix.platform == 'ubuntu-22.04'
@@ -61,7 +61,7 @@ jobs:
             --hidden-import httpx \
             --hidden-import httpcore \
             --hidden-import anyio \
-            --hidden-import Cryptodome \
+            --hidden-import pycryptodome \
             --hidden-import websockets \
             --hidden-import requests \
             --hidden-import urllib3 \
@@ -86,7 +86,7 @@ jobs:
             --hidden-import httpx \
             --hidden-import httpcore \
             --hidden-import anyio \
-            --hidden-import Cryptodome \
+            --hidden-import pycryptodome \
             --hidden-import websockets \
             --hidden-import requests \
             --hidden-import urllib3 \
