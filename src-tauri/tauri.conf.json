@@ -48,7 +48,6 @@
       }
     },
     "resources": [
-      "resources/pot-server/",
       "resources/pot-server/**/*"
     ]
   }
