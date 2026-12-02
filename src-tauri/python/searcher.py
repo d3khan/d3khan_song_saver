@@ -109,7 +109,8 @@ def cmd_formats(url, quality="best"):
                 if codec != "avc1":
                     excluded.add(codec)
                     continue
-                if h > cap:
+                w = f.get("width") or 0
+                if min(h, w or h) > cap:
                     continue
                 v_bytes, v_kind = _size_of(f, dur)
                 total, kind = _combine(v_bytes, v_kind, a_bytes, a_kind)
