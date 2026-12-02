@@ -4,8 +4,3 @@ https://open.spotify.com/track/7pBzCp7qNLlsH6rzEFkSwN?si=84323e4bf0d44864
 https://open.spotify.com/track/1UxZRq4SloZD0k7nQxD2EC?si=2f048f7960244745
 https://music.youtube.com/watch?v=pDddlvCfTiw&list=RDAMVMVj8QX3TICKQ
 https://music.youtube.com/watch?v=HPkjJmtUsXs&list=RDAMVMVj8QX3TICKQ
-
-curl -s -m 3 http://127.0.0.1:4416/ping; echo
-grep -oE '4416|get_pot|/ping|PORT' src-tauri/resources/pot-server/server/build/main.js | sort -u
-venv/bin/python -m pip show bgutil-ytdlp-pot-provider 2>/dev/null | head -3
-venv/bin/python -c "import yt_dlp; print(yt_dlp.version.__version__)"
