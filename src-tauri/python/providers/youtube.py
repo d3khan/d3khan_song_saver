@@ -3,6 +3,7 @@
 Single video URLs use FULL extraction (extract_flat returns a stub for
 music.youtube.com watch pages). Search and playlists stay flat for speed.
 """
+import os
 import re
 import sys
 import yt_dlp
@@ -103,6 +104,25 @@ def _find_node():
     return None
 
 
+def _detect_browser():
+    """First installed browser with a cookie DB. Used when config says "auto",
+    so a released build works on any user's machine, not just the dev's."""
+    import glob
+    home = os.path.expanduser("~")
+    cands = [
+        ("chrome",   os.path.join(home, ".config", "google-chrome", "*", "Cookies")),
+        ("chromium", os.path.join(home, ".config", "chromium", "*", "Cookies")),
+        ("brave",    os.path.join(home, ".config", "BraveSoftware", "Brave-Browser", "*", "Cookies")),
+        ("edge",     os.path.join(home, ".config", "microsoft-edge", "*", "Cookies")),
+        ("firefox",  os.path.join(home, ".mozilla", "firefox", "*", "cookies.sqlite")),
+        ("firefox",  os.path.join(home, "snap", "firefox", "common", ".mozilla", "firefox", "*", "cookies.sqlite")),
+    ]
+    for name, pat in cands:
+        for hit in glob.glob(pat):
+            return name, (os.path.dirname(hit) if name == "firefox" else None)
+    return None, None
+
+
 def runtime_opts():
     """Point yt-dlp at the bundled Node (EJS) and the PO-token server.
 
@@ -132,8 +152,14 @@ def runtime_opts():
         if os.path.isfile(cfgp):
             with open(cfgp) as fh:
                 cc = json.load(fh)
-            if cc.get("browser"):
-                opts["cookiesfrombrowser"] = (cc["browser"], cc.get("profile"), None, None)
+            _b = cc.get("browser")
+            if _b == "auto":
+                _b, _p = _detect_browser()
+                _b = _b or "auto"
+            else:
+                _p = cc.get("profile")
+            if _b:
+                opts["cookiesfrombrowser"] = (_b, _p, None, None)
             if cc.get("cookiefile") and os.path.isfile(cc["cookiefile"]):
                 opts["cookiefile"] = cc["cookiefile"]
     except Exception:

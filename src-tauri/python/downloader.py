@@ -57,7 +57,8 @@ def download(query, out_base, ffmpeg_path, song="", artist="",
         opts["default_search"] = "ytsearch1"
 
     try:
-        opts.update(youtube.runtime_opts())
+        from providers import youtube as _yt
+        opts.update(_yt.runtime_opts())
     except Exception as _e:
         import sys as _s
         _s.stderr.write("RUNTIME_OPTS_FAILED %r\n" % (_e,))
