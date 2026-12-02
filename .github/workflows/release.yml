@@ -1,92 +1,120 @@
-name: 'publish'
+name: Release
+
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
+
 jobs:
-  publish-tauri:
-    permissions:
-      contents: write
+  build:
     strategy:
       fail-fast: false
       matrix:
-        platform: [windows-latest, ubuntu-22.04]
+        platform: [ubuntu-22.04, windows-latest]
+
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
-      - name: Remove rust-toolchain.toml (Ubuntu only)
-        if: matrix.platform == 'ubuntu-22.04'
-        run: rm -f rust-toolchain.toml
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 24
-          cache: 'npm'
-      - name: Install frontend dependencies
-        run: npm ci
+          node-version: 20
+
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
+
       - name: Install system dependencies (Ubuntu only)
         if: matrix.platform == 'ubuntu-22.04'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
-      - name: Download bundled FFmpeg (Windows)
-        if: matrix.platform == 'windows-latest'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          $dir = "src-tauri/binaries"
-          New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
-          $zip = "$env:RUNNER_TEMP\ffmpeg.zip"
-          Invoke-WebRequest -Uri $url -OutFile $zip
-          Expand-Archive -Path $zip -DestinationPath "$env:RUNNER_TEMP\ffmpeg" -Force
-          $root = Get-ChildItem "$env:RUNNER_TEMP\ffmpeg" -Directory | Select-Object -First 1
-          Copy-Item "$($root.FullName)\bin\ffmpeg.exe" "$dir\d3khan-ffmpeg-x86_64-pc-windows-msvc.exe"
-      - name: Download bundled FFmpeg (Linux)
-        if: matrix.platform == 'ubuntu-22.04'
-        shell: bash
-        run: |
-          set -euo pipefail
-          dir="src-tauri/binaries"
-          mkdir -p "$dir"
-          url="https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz"
-          archive="$RUNNER_TEMP/ffmpeg.tar.xz"
-          curl -fsSL "$url" -o "$archive"
-          mkdir -p "$RUNNER_TEMP/ffmpeg"
-          tar -xJf "$archive" -C "$RUNNER_TEMP/ffmpeg" --strip-components=1
-          cp "$RUNNER_TEMP/ffmpeg/bin/ffmpeg" "$dir/d3khan-ffmpeg-x86_64-unknown-linux-gnu"
-          chmod +x "$dir/d3khan-ffmpeg-x86_64-unknown-linux-gnu"
-      - name: Verify bundled binaries
-        shell: bash
-        run: |
-          echo "=== Binaries directory ==="
-          ls -la src-tauri/binaries/ || true
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: '3.11'
+
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install --force-reinstall "yt-dlp[default] @ https://github.com/yt-dlp/yt-dlp/archive/master.tar.gz"
-          pip install --force-reinstall git+https://github.com/sigma67/ytmusicapi.git
-          pip install pyinstaller requests spotifyscraper mutagen
+          pip install pyinstaller
+          pip install yt-dlp ytmusicapi spotify-scraper bgutil-ytdlp-pot-provider httpx httpcore anyio jeepney secretstorage Cryptodome websockets requests urllib3 mutagen brotli certifi curl_cffi
+
+      - name: Make bundled binaries executable (Linux)
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          chmod +x src-tauri/binaries/* || true
+          chmod +x src-tauri/resources/pot-server/server/build/main.js || true
+
       - name: Build searcher sidecar
-        shell: bash
         run: |
-          COLLECT="--collect-all ytmusicapi --collect-all yt_dlp --collect-submodules yt_dlp_plugins --collect-all jeepney --collect-all secretstorage"
-          if python -c "import yt_dlp_ejs" 2>/dev/null; then COLLECT="$COLLECT --collect-all yt_dlp_ejs --collect-submodules yt_dlp_plugins --collect-all jeepney --collect-all secretstorage"; fi
-          pyinstaller --onefile --noupx --clean --name searcher $COLLECT src-tauri/python/searcher.py
+          pyinstaller --onefile --noupx --clean --name searcher \
+            --collect-all yt_dlp \
+            --collect-submodules yt_dlp_plugins \
+            --collect-all jeepney \
+            --collect-all secretstorage \
+            --hidden-import ytmusicapi \
+            --hidden-import spotify_scraper \
+            --hidden-import httpx \
+            --hidden-import httpcore \
+            --hidden-import anyio \
+            --hidden-import Cryptodome \
+            --hidden-import websockets \
+            --hidden-import requests \
+            --hidden-import urllib3 \
+            --hidden-import mutagen \
+            --hidden-import brotli \
+            --hidden-import certifi \
+            --hidden-import curl_cffi \
+            --exclude-module gi \
+            --exclude-module tkinter \
+            --exclude-module spotify_scraper.cli \
+            src-tauri/python/searcher.py
+
       - name: Build downloader sidecar
+        run: |
+          pyinstaller --onefile --noupx --clean --name downloader \
+            --collect-all yt_dlp \
+            --collect-submodules yt_dlp_plugins \
+            --collect-all jeepney \
+            --collect-all secretstorage \
+            --hidden-import ytmusicapi \
+            --hidden-import spotify_scraper \
+            --hidden-import httpx \
+            --hidden-import httpcore \
+            --hidden-import anyio \
+            --hidden-import Cryptodome \
+            --hidden-import websockets \
+            --hidden-import requests \
+            --hidden-import urllib3 \
+            --hidden-import mutagen \
+            --hidden-import brotli \
+            --hidden-import certifi \
+            --hidden-import curl_cffi \
+            --exclude-module gi \
+            --exclude-module tkinter \
+            --exclude-module spotify_scraper.cli \
+            src-tauri/python/downloader.py
+
+      - name: Prepare sidecars (Windows)
+        if: matrix.platform == 'windows-latest'
         shell: bash
         run: |
-          COLLECT="--collect-all ytmusicapi --collect-all yt_dlp --collect-submodules yt_dlp_plugins --collect-all jeepney --collect-all secretstorage"
-          if python -c "import yt_dlp_ejs" 2>/dev/null; then COLLECT="$COLLECT --collect-all yt_dlp_ejs --collect-submodules yt_dlp_plugins --collect-all jeepney --collect-all secretstorage"; fi
-          pyinstaller --onefile --noupx --clean --name downloader $COLLECT src-tauri/python/downloader.py
-      - name: Prepare sidecars (Windows)
+          mkdir -p src-tauri/binaries
+          cp dist/searcher.exe src-tauri/binaries/searcher-x86_64-pc-windows-msvc.exe
+          cp dist/downloader.exe src-tauri/binaries/downloader-x86_64-pc-windows-msvc.exe
+
       - name: Prepare sidecars (Ubuntu)
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          mkdir -p src-tauri/binaries
+          cp dist/searcher src-tauri/binaries/searcher-x86_64-unknown-linux-gnu
+          cp dist/downloader src-tauri/binaries/downloader-x86_64-unknown-linux-gnu
+          chmod +x src-tauri/binaries/*
+
       - name: Build and Release Tauri App
         uses: tauri-apps/tauri-action@v0
         env:
@@ -94,6 +122,6 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'd3khan song saver v__VERSION__'
-          releaseBody: 'See the assets below to download the Windows or Linux installer.'
-          releaseDraft: true
+          releaseBody: 'See the assets to download this version and install.'
+          releaseDraft: false
           prerelease: false
