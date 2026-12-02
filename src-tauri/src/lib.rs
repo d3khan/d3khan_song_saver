@@ -58,7 +58,7 @@ pub fn run() {
             let quit = MenuItemBuilder::with_id("quit", "Quit").build(app)?;
             let show = MenuItemBuilder::with_id("show", "Show").build(app)?;
             let menu = MenuBuilder::new(app).items(&[&show, &quit]).build()?;
-            let _tray = TrayIconBuilder::new().menu(&menu).icon(app.default_window_icon().unwrap().clone())
+            let _tray = TrayIconBuilder::new().menu(&menu).icon(app.default_window_icon().cloned().unwrap_or_default())
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "quit" => app.exit(0),
                     "show" => { if let Some(w) = app.get_webview_window("main") { let _ = w.show(); let _ = w.unminimize(); let _ = w.set_focus(); } }

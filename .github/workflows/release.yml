@@ -58,12 +58,12 @@ jobs:
             --collect-all yt_dlp \
             --collect-submodules yt_dlp_plugins \
             --collect-all jeepney \
-            --collect-all secretstorage \
-            --hidden-import ytmusicapi \
-            --hidden-import spotify_scraper \
-            --hidden-import httpx \
-            --hidden-import httpcore \
-            --hidden-import anyio \
+            --collect-all secretstorage \n            --collect-all yt_dlp_ejs \
+            --collect-all ytmusicapi \
+            --collect-all spotify_scraper \
+            --collect-all httpx \
+            --collect-all httpcore \
+            --collect-all anyio \
             --hidden-import pycryptodome \
             --hidden-import websockets \
             --hidden-import requests \
@@ -84,12 +84,13 @@ jobs:
             --collect-all yt_dlp \
             --collect-submodules yt_dlp_plugins \
             --collect-all jeepney \
-            --collect-all secretstorage \
-            --hidden-import ytmusicapi \
-            --hidden-import spotify_scraper \
-            --hidden-import httpx \
-            --hidden-import httpcore \
-            --hidden-import anyio \
+            --collect-all secretstorage 
+            --collect-all yt_dlp_ejs \
+            --collect-all ytmusicapi \
+            --collect-all spotify_scraper \
+            --collect-all httpx \
+            --collect-all httpcore \
+            --collect-all anyio \
             --hidden-import pycryptodome \
             --hidden-import websockets \
             --hidden-import requests \
