@@ -39,7 +39,7 @@ main() {
   else wrn "no venv — system Python"; fi
   "$PY" -m PyInstaller --version >/dev/null 2>&1 || { echo "  ✗ PyInstaller missing"; return 1; }
   ok "PyInstaller $("$PY" -m PyInstaller --version 2>&1)"
-  for m in yt_dlp ytmusicapi spotify_scraper; do
+  for m in yt_dlp yt_dlp_plugins ytmusicapi spotify_scraper; do
     "$PY" -c "import $m" >/dev/null 2>&1 && ok "$m" || wrn "$m missing"
   done
 
@@ -94,7 +94,8 @@ main() {
         COL="$COL --hidden-import $m"
       fi
     done
-    for sc in "${TODO[@]}"; do
+    COL="$COL --collect-submodules yt_dlp_plugins"
+for sc in "${TODO[@]}"; do
       echo
       blt "PyInstaller -> $sc"
       if "$PY" -m PyInstaller --onefile --noupx --noconfirm --log-level WARN \

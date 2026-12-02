@@ -58,14 +58,19 @@ def download(query, out_base, ffmpeg_path, song="", artist="",
 
     try:
         opts.update(youtube.runtime_opts())
-    except Exception:
-        pass
+    except Exception as _e:
+        import sys as _s
+        _s.stderr.write("RUNTIME_OPTS_FAILED %r\n" % (_e,))
 
     staged = ffmpeg.prepare(ffmpeg_path)
     if staged:
         opts["ffmpeg_location"] = staged
 
     try:
+        import os as _o, sys as _sy, json as _j
+        if _o.environ.get("D3KHAN_DEBUG_OPTS"):
+            _keys = ("cookiesfrombrowser", "cookiefile", "js_runtimes", "extractor_args", "format")
+            _sy.stderr.write("OPTS_DUMP " + _j.dumps({k: str(opts.get(k)) for k in _keys}) + "\n")
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(target, download=True)
             if not info:

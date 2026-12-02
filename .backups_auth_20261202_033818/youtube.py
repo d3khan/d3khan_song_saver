@@ -104,22 +104,25 @@ def _find_node():
 
 
 def runtime_opts():
-    """Point yt-dlp at the bundled Node (EJS) and the PO-token server."""
+    """Point yt-dlp at the bundled Node (EJS) and the PO-token server.
+
+    js_runtimes must be a dict {runtime: {config}} — never the raw CLI list.
+    """
     import os
     opts = {}
     node = _find_node()
     if node:
         opts["js_runtimes"] = {"node": {"path": node}}
-        # Let yt-dlp's own parser tell us the real param name, version-proof.
-        try:
-            parsed = yt_dlp.parse_options(["--js-runtimes", "node:%s" % node])
-            if isinstance(parsed, tuple):
-                parsed = parsed[1]
-            for k, v in vars(parsed).items():
-                if "js_runtime" in k and v:
-                    opts[k] = v
-        except Exception:
-            pass
+    # Optional: share a real browser session (this is what makes
+    # "watch a video in your browser" actually count) and back off on 429.
+    br = os.environ.get("D3KHAN_COOKIES_BROWSER")
+    if br:
+        opts["cookiesfrombrowser"] = (br, None, None, None)
+    cf = os.environ.get("D3KHAN_COOKIES")
+    if cf and os.path.isfile(cf):
+        opts["cookiefile"] = cf
+    opts.setdefault("retry_sleep_functions", {"http": lambda n: min(30, 2 ** n)})
+
     url = os.environ.get("YTDLP_POT_URL")
     if url:
         ea = opts.setdefault("extractor_args", {})

@@ -56,6 +56,11 @@ def download(query, out_base, ffmpeg_path, song="", artist="",
     if not is_direct:
         opts["default_search"] = "ytsearch1"
 
+    try:
+        opts.update(youtube.runtime_opts())
+    except Exception:
+        pass
+
     staged = ffmpeg.prepare(ffmpeg_path)
     if staged:
         opts["ffmpeg_location"] = staged

@@ -113,6 +113,48 @@ def runtime_opts():
     node = _find_node()
     if node:
         opts["js_runtimes"] = {"node": {"path": node}}
+    # Optional: share a real browser session (this is what makes
+    # "watch a video in your browser" actually count) and back off on 429.
+    br = os.environ.get("D3KHAN_COOKIES_BROWSER")
+    if br:
+        opts["cookiesfrombrowser"] = (br, None, None, None)
+    cf = os.environ.get("D3KHAN_COOKIES")
+    if cf and os.path.isfile(cf):
+        opts["cookiefile"] = cf
+    opts.setdefault("retry_sleep_functions", {"http": lambda n: min(30, 2 ** n)})
+
+    # Persistent cookie source chosen by fix_auth.sh — this is what actually
+    # defeats "Sign in to confirm you're not a bot".
+    try:
+        import json
+        cfgp = os.path.join(os.path.expanduser("~"), ".config",
+                            "d3khan-song-saver", "cookies.json")
+        if os.path.isfile(cfgp):
+            with open(cfgp) as fh:
+                cc = json.load(fh)
+            if cc.get("browser"):
+                opts["cookiesfrombrowser"] = (cc["browser"], cc.get("profile"), None, None)
+            if cc.get("cookiefile") and os.path.isfile(cc["cookiefile"]):
+                opts["cookiefile"] = cc["cookiefile"]
+    except Exception:
+        pass
+
+    # Persistent cookie source chosen by fix_auth.sh — this is what actually
+    # defeats "Sign in to confirm you're not a bot".
+    try:
+        import json
+        cfgp = os.path.join(os.path.expanduser("~"), ".config",
+                            "d3khan-song-saver", "cookies.json")
+        if os.path.isfile(cfgp):
+            with open(cfgp) as fh:
+                cc = json.load(fh)
+            if cc.get("browser"):
+                opts["cookiesfrombrowser"] = (cc["browser"], cc.get("profile"), None, None)
+            if cc.get("cookiefile") and os.path.isfile(cc["cookiefile"]):
+                opts["cookiefile"] = cc["cookiefile"]
+    except Exception:
+        pass
+
     url = os.environ.get("YTDLP_POT_URL")
     if url:
         ea = opts.setdefault("extractor_args", {})

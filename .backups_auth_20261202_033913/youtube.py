@@ -4,6 +4,7 @@ Single video URLs use FULL extraction (extract_flat returns a stub for
 music.youtube.com watch pages). Search and playlists stay flat for speed.
 """
 import re
+import sys
 import yt_dlp
 
 from .base import Provider, make_track
@@ -80,6 +81,71 @@ def _ytm_meta(vid):
         return None
 
 
+def _find_node():
+    """Locate the bundled Node runtime (dev tree or frozen sidecar)."""
+    import os
+    here = os.path.dirname(os.path.abspath(__file__))
+    root = os.path.dirname(os.path.dirname(here))
+    try:
+        arch = os.uname().machine
+    except Exception:
+        arch = "x86_64"
+    names = ["d3khan-node-%s-unknown-linux-gnu" % arch, "d3khan-node"]
+    exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+    roots = [os.path.join(root, "binaries"),
+             os.path.join(os.getcwd(), "src-tauri", "binaries"),
+             exe_dir, os.path.join(exe_dir, "binaries")]
+    for r in roots:
+        for n in names:
+            p = os.path.join(r, n)
+            if os.path.isfile(p) and os.access(p, os.X_OK):
+                return p
+    return None
+
+
+def runtime_opts():
+    """Point yt-dlp at the bundled Node (EJS) and the PO-token server.
+
+    js_runtimes must be a dict {runtime: {config}} — never the raw CLI list.
+    """
+    import os
+    opts = {}
+    node = _find_node()
+    if node:
+        opts["js_runtimes"] = {"node": {"path": node}}
+    # Optional: share a real browser session (this is what makes
+    # "watch a video in your browser" actually count) and back off on 429.
+    br = os.environ.get("D3KHAN_COOKIES_BROWSER")
+    if br:
+        opts["cookiesfrombrowser"] = (br, None, None, None)
+    cf = os.environ.get("D3KHAN_COOKIES")
+    if cf and os.path.isfile(cf):
+        opts["cookiefile"] = cf
+    opts.setdefault("retry_sleep_functions", {"http": lambda n: min(30, 2 ** n)})
+
+    # Persistent cookie source chosen by fix_auth.sh — this is what actually
+    # defeats "Sign in to confirm you're not a bot".
+    try:
+        import json
+        cfgp = os.path.join(os.path.expanduser("~"), ".config",
+                            "d3khan-song-saver", "cookies.json")
+        if os.path.isfile(cfgp):
+            with open(cfgp) as fh:
+                cc = json.load(fh)
+            if cc.get("browser"):
+                opts["cookiesfrombrowser"] = (cc["browser"], cc.get("profile"), None, None)
+            if cc.get("cookiefile") and os.path.isfile(cc["cookiefile"]):
+                opts["cookiefile"] = cc["cookiefile"]
+    except Exception:
+        pass
+
+    url = os.environ.get("YTDLP_POT_URL")
+    if url:
+        ea = opts.setdefault("extractor_args", {})
+        ea.setdefault("youtubepot-bgutilhttp", {"base_url": [url]})
+    return opts
+
+
 def search(query: str, limit: int = 20):
     opts = dict(FLAT, noplaylist=True)
     with yt_dlp.YoutubeDL(opts) as ydl:
@@ -126,7 +192,12 @@ def single(url: str):
 
 def formats(url: str):
     opts = {"quiet": True, "no_warnings": True, "skip_download": True,
-            "noplaylist": True, "socket_timeout": 30, "force_ipv4": True}
+            "noplaylist": True, "socket_timeout": 15, "retries": 2,
+            "extractor_retries": 1, "force_ipv4": True}
+    try:
+        opts.update(runtime_opts())
+    except Exception:
+        pass
     with yt_dlp.YoutubeDL(opts) as ydl:
         return ydl.extract_info(url, download=False)
 
