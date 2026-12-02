@@ -87,7 +87,7 @@ main() {
     skp "nothing to rebuild"
   else
     local COL=""
-    for m in yt_dlp ytmusicapi spotify_scraper httpx httpcore anyio yt_dlp_ejs; do
+    for m in yt_dlp yt_dlp_plugins ytmusicapi spotify_scraper httpx httpcore anyio yt_dlp_ejs jeepney secretstorage; do
       if "$PY" -c "import importlib.util,sys;s=importlib.util.find_spec('$m');sys.exit(0 if s and s.submodule_search_locations else 1)" 2>/dev/null; then
         COL="$COL --collect-all $m"
       elif "$PY" -c "import $m" 2>/dev/null; then
