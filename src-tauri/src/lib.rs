@@ -51,14 +51,14 @@ pub fn run() {
                 }
                 std::process::exit(0);
             }
-            let settings_path = app.path().app_config_dir()?.join("settings.json");
+            let settings_path = app.path().app_config_dir()?.join("set`tings.json");
             let settings = commands::resolve_settings(&settings_path);
             app.manage(AppState { settings: std::sync::Mutex::new(settings), settings_path, running: AtomicBool::new(false) });
             app.manage(batch::BatchControl::default());
             let quit = MenuItemBuilder::with_id("quit", "Quit").build(app)?;
             let show = MenuItemBuilder::with_id("show", "Show").build(app)?;
             let menu = MenuBuilder::new(app).items(&[&show, &quit]).build()?;
-            let _tray = TrayIconBuilder::new().menu(&menu).icon(app.default_window_icon().cloned().unwrap_or_default())
+            let _tray = TrayIconBuilder::new().menu(&menu).icon(app.default_window_icon().expect("picture shws in tray").clone())
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "quit" => app.exit(0),
                     "show" => { if let Some(w) = app.get_webview_window("main") { let _ = w.show(); let _ = w.unminimize(); let _ = w.set_focus(); } }
