@@ -241,7 +241,6 @@ async function resolveBulk() {
   renderResults(all);
   state.selectedTracks = all;
   checkReady();
-  if (typeof probeAll === "function") { await probeAll(all); }
   if (typeof populateBulkDropdown === "function") { await populateBulkDropdown(all); }
   else if (all[0]) { populateQualityDropdown(all[0]); }
   return all;
@@ -497,7 +496,8 @@ async function startJob() {
       outputDir: state.folder,
       mode: state.mode,
       mediaMode: state.mediaMode,
-      quality: selectedQuality
+      quality: selectedQuality,
+      bulk: isBulkMode()
     });
     if (pill && pillText) { pill.dataset.status = "done"; pillText.textContent = "Done"; }
   } catch (e) {
@@ -632,6 +632,8 @@ async function populateBulkDropdown(tracks) {
   const box = sel.parentElement;
   if (box) box.style.display = "";
   sel.innerHTML = '<option value="">Select quality...</option>';
+  sel.disabled = true;
+  if (typeof probeAll === "function") { await probeAll(tracks); }
   const qualityMap = new Map();
   tracks.forEach(track => {
     if (state.sizeCache[track.id] && Array.isArray(state.sizeCache[track.id])) {

@@ -51,7 +51,7 @@ pub fn run() {
                 }
                 std::process::exit(0);
             }
-            let settings_path = app.path().app_config_dir()?.join("set`tings.json");
+            let settings_path = app.path().app_config_dir()?.join("settings.json");
             let settings = commands::resolve_settings(&settings_path);
             app.manage(AppState { settings: std::sync::Mutex::new(settings), settings_path, running: AtomicBool::new(false) });
             app.manage(batch::BatchControl::default());

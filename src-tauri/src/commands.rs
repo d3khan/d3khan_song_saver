@@ -36,6 +36,32 @@ pub async fn save_settings(app: AppHandle, settings: Settings) -> Result<Setting
     fs::write(&path, text).map_err(|e| format!("Write settings: {e}"))?;
     Ok(settings)
 }
+fn civil_from_days(z: i64) -> (u32, u32, u32) {
+    let z = z + 719468;
+    let era = (if z >= 0 { z } else { z - 146096 }) / 146097;
+    let doe = (z - era * 146097) as u32;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    (y as u32, m, d)
+}
+
+fn utc_timestamp() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let days = (secs / 86400) as i64;
+    let s_in_day = (secs % 86400) as u32;
+    let (y, m, d) = civil_from_days(days);
+    let h = s_in_day / 3600;
+    let mn = (s_in_day % 3600) / 60;
+    let s = s_in_day % 60;
+    format!("{:04}{:02}{:02}_{:02}{:02}{:02}", y, m, d, h, mn, s)
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct TrackResult {
@@ -77,8 +103,19 @@ pub async fn pick_folder(app: AppHandle) -> Result<Option<String>, String> {
     Ok(folder.map(|p| p.to_string()))
 }
 #[tauri::command(rename_all = "camelCase")]
-pub async fn download_track(app: AppHandle, tracks: Vec<TrackResult>, output_dir: String, mode: Option<String>, media_mode: Option<String>, quality: Option<String>) -> Result<(), String> {
-    let out_path = PathBuf::from(&output_dir);
+pub async fn download_track(app: AppHandle, tracks: Vec<TrackResult>, output_dir: String, mode: Option<String>, media_mode: Option<String>, quality: Option<String>, bulk: Option<bool>) -> Result<(), String> {
+    let mut out_path = PathBuf::from(&output_dir);
+    if bulk.unwrap_or(false) {
+        let stamp = utc_timestamp();
+        let mut candidate = out_path.join(format!("bulk_download_{stamp}"));
+        let mut n = 1u32;
+        while candidate.exists() {
+            candidate = out_path.join(format!("bulk_download_{stamp}_{n}"));
+            n += 1;
+        }
+        std::fs::create_dir_all(&candidate).map_err(|e| format!("Cannot create bulk folder: {e}"))?;
+        out_path = candidate;
+    }
     let overwrite = mode.as_deref() == Some("download");
     let media = match media_mode.as_deref().unwrap_or("audio").to_lowercase().as_str() { "video" => "video", _ => "audio", };
     let quality = quality.unwrap_or_else(|| "best".to_string());
