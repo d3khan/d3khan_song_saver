@@ -165,6 +165,7 @@ function setupTabs() {
     if (syncCard) syncCard.style.display = "none";
     const dl = $("mode-download");
     if (dl) dl.checked = true;
+    state.sizeCache = {};
     setMode();
   });
 }
@@ -224,7 +225,11 @@ async function resolveBulk() {
         r.forEach((t) => {
           if (t && t.id && !seen.has(t.id)) { seen.add(t.id); all.push(t); added++; }
         });
-        addLog("Link " + (i + 1) + ": " + added + " track(s)", "success");
+        const _label = r.length === 1
+          ? (r[0].title || "track")
+          : ((r[0].folderName || r[0].folder_name || r[0].album || r[0].playlistTitle || "collection")
+              + " — " + added + " track" + (added === 1 ? "" : "s"));
+        addLog("Link " + (i + 1) + ": " + _label, "success");
       } else { failed++; addLog("Link " + (i + 1) + " returned nothing: " + links[i], "warn"); }
     } catch (e) { failed++; addLog("Link " + (i + 1) + " failed: " + e, "error"); }
   }
@@ -236,6 +241,7 @@ async function resolveBulk() {
   renderResults(all);
   state.selectedTracks = all;
   checkReady();
+  if (typeof probeAll === "function") { await probeAll(all); }
   if (typeof populateBulkDropdown === "function") { await populateBulkDropdown(all); }
   else if (all[0]) { populateQualityDropdown(all[0]); }
   return all;
@@ -623,6 +629,8 @@ window.populateQualityDropdown = populateQualityDropdown;
 async function populateBulkDropdown(tracks) {
   const sel = document.getElementById("quality-select");
   if (!sel) return;
+  const box = sel.parentElement;
+  if (box) box.style.display = "";
   sel.innerHTML = '<option value="">Select quality...</option>';
   const qualityMap = new Map();
   tracks.forEach(track => {
