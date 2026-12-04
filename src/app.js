@@ -550,7 +550,7 @@ async function populateQualityDropdown(track) {
     checkReady();
   };
   const fallback = (why) => {
-    
+    addLog("Size probe: " + why + " — best available " + label + " still downloadable.", "warn");
     finish('<option value="best">Best available ' + label + ' · size unknown</option>');
   };
   if (!/^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be)\//i.test(track.id)) {
