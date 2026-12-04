@@ -308,6 +308,15 @@ async function probeAll(tracks) {
   for (let i = 0; i < list.length; i++) {
     if (gen !== state.probeGen) return;
     const t = list[i];
+        const YT = /^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be|music\.youtube\.com)\//i;
+        let probeUrl = t.id;
+        if (!YT.test(t.id)) {
+          try {
+            const tr = await window.__TAURI__.core.invoke("resolve_target", { query: t.id, song: t.title || "", artist: t.artist || "", mediaMode: state.mediaMode, durationS: (t.durationMs || 0) / 1000 });
+            if (tr && tr.target && YT.test(tr.target)) probeUrl = tr.target;
+            else { addLog("No YouTube target for " + (t.title || t.id) + " — size unknown", "warn"); state.sizeCache[t.id] = []; continue; }
+          } catch (e) { addLog("Target resolve failed for " + (t.title || t.id), "warn"); state.sizeCache[t.id] = []; continue; }
+        }
         // FIX: Only probe sizes for YouTube / YouTube Music links
         if (!/^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be|music\.youtube\.com)\//i.test(t.id)) {
           addLog("Skipping size probe for non-YouTube link: " + (t.title || t.id), "info");
@@ -316,7 +325,7 @@ async function probeAll(tracks) {
     if (state.sizeCache[t.id]) continue;
     setTotalText("Pricing " + (i + 1) + " / " + list.length + "…");
     try {
-      const r = await window.__TAURI__.core.invoke("probe_size", { url: t.id, quality: "best" });
+      const r = await window.__TAURI__.core.invoke("probe_size", { url: probeUrl, quality: "best" });
       state.sizeCache[t.id] = (r && r.qualities) || [];
     } catch (e) {
       state.sizeCache[t.id] = [];

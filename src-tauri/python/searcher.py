@@ -205,13 +205,6 @@ def main():
             success(target=target, is_direct=is_direct)
         except Exception as e:
             fail(e)
-    elif a[0] == "--target":
-        try:
-            ds = float(a[5]) if len(a) > 5 and a[5] else None
-            target, is_direct = resolve_download_target(a[1] if len(a) > 1 else "", a[2] if len(a) > 2 else "", a[3] if len(a) > 3 else "", a[4] if len(a) > 4 else "audio", ds)
-            success(target=target, is_direct=is_direct)
-        except Exception as e:
-            fail(e)
 
 if __name__ == "__main__":
     main()
