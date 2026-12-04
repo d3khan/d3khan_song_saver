@@ -84,14 +84,17 @@ def _ytm_meta(vid):
 
 def _find_node():
     """Locate the bundled Node runtime (dev tree or frozen sidecar)."""
-    import os
+    import os, sys
     here = os.path.dirname(os.path.abspath(__file__))
     root = os.path.dirname(os.path.dirname(here))
     try:
         arch = os.uname().machine
     except Exception:
         arch = "x86_64"
-    names = ["d3khan-node-%s-unknown-linux-gnu" % arch, "d3khan-node"]
+    if sys.platform == "win32":
+        names = ["d3khan-node-x86_64-pc-windows-msvc.exe", "d3khan-node.exe", "node.exe"]
+    else:
+        names = ["d3khan-node-%s-unknown-linux-gnu" % arch, "d3khan-node"]
     exe_dir = os.path.dirname(os.path.abspath(sys.executable))
     roots = [os.path.join(root, "binaries"),
              os.path.join(os.getcwd(), "src-tauri", "binaries"),
