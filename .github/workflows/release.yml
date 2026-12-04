@@ -55,6 +55,7 @@ jobs:
         shell: bash
         run: |
           pyinstaller --onefile --noupx --clean --name searcher \
+            --version-file src-tauri/python/version_info.txt \
             --collect-all yt_dlp \
             --collect-submodules yt_dlp_plugins \
             --collect-all jeepney \
@@ -90,6 +91,7 @@ jobs:
         shell: bash
         run: |
           pyinstaller --onefile --noupx --clean --name downloader \
+            --version-file src-tauri/python/version_info_downloader.txt \
             --collect-all yt_dlp \
             --collect-submodules yt_dlp_plugins \
             --collect-all jeepney \
