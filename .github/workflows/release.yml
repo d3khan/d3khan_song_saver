@@ -72,11 +72,19 @@ jobs:
             --hidden-import mutagen \
             --hidden-import brotli \
             --hidden-import certifi \
-            --hidden-import curl_cffi \
+            --hidden-import=_cffi_backend \
+            --collect-all curl_cffi \
             --exclude-module gi \
             --exclude-module tkinter \
             --exclude-module spotify_scraper.cli \
             src-tauri/python/searcher.py
+
+          # Rename to match Tauri v2 externalBin expectations
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            mv dist/searcher.exe src-tauri/searcher-x86_64-pc-windows-msvc.exe
+          else
+            mv dist/searcher src-tauri/searcher-x86_64-unknown-linux-gnu
+          fi
 
       - name: Build downloader sidecar
         shell: bash
@@ -99,11 +107,19 @@ jobs:
             --hidden-import mutagen \
             --hidden-import brotli \
             --hidden-import certifi \
-            --hidden-import curl_cffi \
+            --hidden-import=_cffi_backend \
+            --collect-all curl_cffi \
             --exclude-module gi \
             --exclude-module tkinter \
             --exclude-module spotify_scraper.cli \
             src-tauri/python/downloader.py
+
+          # Rename to match Tauri v2 externalBin expectations
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            mv dist/downloader.exe src-tauri/downloader-x86_64-pc-windows-msvc.exe
+          else
+            mv dist/downloader src-tauri/downloader-x86_64-unknown-linux-gnu
+          fi
 
       - name: Prepare sidecars (Windows)
         if: matrix.platform == 'windows-latest'
