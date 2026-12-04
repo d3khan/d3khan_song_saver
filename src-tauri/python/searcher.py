@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from core import formats
 from core.events import fail, success, warn
-from providers import resolve_input, youtube, ytmusic, ytmusic, ytmusic
+from providers import resolve_input, resolve_download_target, youtube, ytmusic, spotify
 
 try:
     import search_cache
@@ -198,6 +198,20 @@ def main():
         cmd_playlist(a[1] if len(a) > 1 else "")
     elif a[0] == "--formats":
         _formats_bounded(a[1] if len(a) > 1 else "", a[2] if len(a) > 2 else "best")
+    elif a[0] == "--target":
+        try:
+            ds = float(a[5]) if len(a) > 5 and a[5] else None
+            target, is_direct = resolve_download_target(a[1] if len(a) > 1 else "", a[2] if len(a) > 2 else "", a[3] if len(a) > 3 else "", a[4] if len(a) > 4 else "audio", ds)
+            success(target=target, is_direct=is_direct)
+        except Exception as e:
+            fail(e)
+    elif a[0] == "--target":
+        try:
+            ds = float(a[5]) if len(a) > 5 and a[5] else None
+            target, is_direct = resolve_download_target(a[1] if len(a) > 1 else "", a[2] if len(a) > 2 else "", a[3] if len(a) > 3 else "", a[4] if len(a) > 4 else "audio", ds)
+            success(target=target, is_direct=is_direct)
+        except Exception as e:
+            fail(e)
 
 if __name__ == "__main__":
     main()

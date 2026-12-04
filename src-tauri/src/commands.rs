@@ -123,6 +123,20 @@ pub async fn download_track(app: AppHandle, tracks: Vec<TrackResult>, output_dir
     crate::download::download_batch(&app, metas, &out_path, overwrite, media, &quality).await
 }
 #[tauri::command(rename_all = "camelCase")]
+pub async fn resolve_target(app: AppHandle, query: String, song: String, artist: String, media_mode: Option<String>, duration_s: Option<f64>) -> Result<serde_json::Value, String> {
+    let mode = media_mode.unwrap_or_else(|| "audio".to_string());
+    let dur = duration_s.map(|d| format!("{}", d)).unwrap_or_default();
+    crate::sidecar::call(&app, "searcher", &["--target", query.as_str(), song.as_str(), artist.as_str(), mode.as_str(), dur.as_str()]).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn resolve_target(app: AppHandle, query: String, song: String, artist: String, media_mode: Option<String>, duration_s: Option<f64>) -> Result<serde_json::Value, String> {
+    let mode = media_mode.unwrap_or_else(|| "audio".to_string());
+    let dur = duration_s.map(|d| format!("{}", d)).unwrap_or_default();
+    crate::sidecar::call(&app, "searcher", &["--target", query.as_str(), song.as_str(), artist.as_str(), mode.as_str(), dur.as_str()]).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
 pub async fn delete_orphaned_files(files: Vec<String>, state_path: String) -> Result<(), String> {
     for p in &files { let path = std::path::Path::new(p); if path.exists() { let _ = std::fs::remove_file(path); } }
     crate::download::state::remove_files_from_manifest(std::path::Path::new(&state_path), &files);

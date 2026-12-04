@@ -71,7 +71,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::resolve_input, commands::resolve_bulk_input, commands::search_youtube,
-            commands::probe_size, commands::download_track, commands::pick_folder,
+            commands::probe_size, commands::resolve_target, commands::download_track, commands::pick_folder,
             commands::get_settings, commands::save_settings, commands::delete_orphaned_files,
             batch::resume_batch,
         ])
