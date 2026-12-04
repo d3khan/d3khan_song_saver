@@ -317,11 +317,6 @@ async function probeAll(tracks) {
             else { addLog("No YouTube target for " + (t.title || t.id) + " — size unknown", "warn"); state.sizeCache[t.id] = []; continue; }
           } catch (e) { addLog("Target resolve failed for " + (t.title || t.id), "warn"); state.sizeCache[t.id] = []; continue; }
         }
-        // FIX: Only probe sizes for YouTube / YouTube Music links
-        if (!/^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be|music\.youtube\.com)\//i.test(t.id)) {
-          addLog("Skipping size probe for non-YouTube link: " + (t.title || t.id), "info");
-          continue;
-        }
     if (state.sizeCache[t.id]) continue;
     setTotalText("Pricing " + (i + 1) + " / " + list.length + "…");
     try {
@@ -559,8 +554,7 @@ async function populateQualityDropdown(track) {
     checkReady();
   };
   const fallback = (why) => {
-    addLog("Size probe: " + why + " — best available " + label + " still downloadable.", "warn");
-    finish('<option value="best">Best available ' + label + ' · size unknown</option>');
+        finish('<option value="best">Best available ' + label + ' · size unknown</option>');
   };
   if (!/^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be)\//i.test(track.id)) {
     fallback("source is not a YouTube link");
