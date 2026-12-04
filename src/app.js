@@ -298,7 +298,7 @@ function updateTotal() {
   const label = mode === "video" ? (val ? val + "p" : "best") : (val ? val + " kbps" : "best");
   let txt = tracks.length + " track" + (tracks.length > 1 ? "s" : "") + " · " +
     (est ? "≈ " : "") + mb + " MB total at " + label;
-  if (unknown) txt += " · " + unknown + " unpriced";
+  if (unknown && tracks.length > 1) txt += " · " + unknown + " unpriced";
   el.textContent = txt;
 }
 
@@ -550,7 +550,7 @@ async function populateQualityDropdown(track) {
     checkReady();
   };
   const fallback = (why) => {
-    addLog("Size probe: " + why + " — best available " + label + " still downloadable.", "warn");
+    
     finish('<option value="best">Best available ' + label + ' · size unknown</option>');
   };
   if (!/^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be)\//i.test(track.id)) {
