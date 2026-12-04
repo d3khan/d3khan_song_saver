@@ -56,6 +56,7 @@ jobs:
         run: |
           pyinstaller --onefile --noupx --clean --name searcher \
             --version-file src-tauri/python/version_info.txt \
+            --version-file src-tauri/python/version_info.txt \
             --collect-all yt_dlp \
             --collect-submodules yt_dlp_plugins \
             --collect-all jeepney \
@@ -91,6 +92,7 @@ jobs:
         shell: bash
         run: |
           pyinstaller --onefile --noupx --clean --name downloader \
+            --version-file src-tauri/python/version_info_downloader.txt \
             --version-file src-tauri/python/version_info_downloader.txt \
             --collect-all yt_dlp \
             --collect-submodules yt_dlp_plugins \
@@ -137,6 +139,8 @@ jobs:
           mkdir -p src-tauri/binaries
           cp "$(ls dist/searcher 2>/dev/null || echo src-tauri/searcher-x86_64-unknown-linux-gnu)" src-tauri/binaries/searcher-x86_64-unknown-linux-gnu
           cp "$(ls dist/downloader 2>/dev/null || echo src-tauri/downloader-x86_64-unknown-linux-gnu)" src-tauri/binaries/downloader-x86_64-unknown-linux-gnu
+          cp src-tauri/python/version_info.txt src-tauri/binaries/version_info.txt
+          cp src-tauri/python/version_info_downloader.txt src-tauri/binaries/version_info_downloader.txt
           chmod +x src-tauri/binaries/*
 
       - name: Install Tauri CLI
