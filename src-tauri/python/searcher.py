@@ -157,7 +157,7 @@ def cmd_formats(url, quality="best"):
         fail(e)
 
 
-def _formats_bounded(url, quality="best", seconds=25):
+def _formats_bounded(url, quality="best", seconds=60):
     """Always emit a result or a failure within `seconds` so the UI never hangs."""
     import threading
     done = threading.Event()

@@ -289,7 +289,12 @@ function updateTotal() {
   const mode = state.mediaMode;
   let bytes = 0, unknown = 0, est = false;
   tracks.forEach((t) => {
-    const row = pickRow(state.sizeCache[t.id], mode, val);
+    const all = state.sizeCache[t.id] || [];
+    // Same filter the dropdown uses, so the total matches the selected option's size.
+    const rows = all.filter((q) => mode === "audio"
+      ? (q.type === "audio" || (!q.height && (q.vcodec === "none" || !q.vcodec)))
+      : (q.type === "video" || q.height > 0));
+    const row = pickRow(rows, mode, val);
     if (!row || !row.size_bytes) { unknown++; return; }
     bytes += Number(row.size_bytes) || 0;
     if (row.size_kind === "estimate") est = true;
@@ -556,20 +561,25 @@ async function populateQualityDropdown(track) {
   const fallback = (why) => {
         finish('<option value="best">Best available ' + label + ' · size unknown</option>');
   };
-  if (!/^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be)\//i.test(track.id)) {
-    fallback("source is not a YouTube link");
-    return;
+  let probeUrl = track.id;
+  const YT = /^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be|music\.youtube\.com)\//i;
+  if (!YT.test(track.id)) {
+    try {
+      const tr = await window.__TAURI__.core.invoke("resolve_target", { query: track.id, song: track.title || "", artist: track.artist || "", mediaMode: state.mediaMode, durationS: (track.durationMs || 0) / 1000 });
+      if (tr && tr.target && YT.test(tr.target)) probeUrl = tr.target;
+      else { fallback("no YouTube target found"); return; }
+    } catch (e) { fallback("target resolve failed: " + e); return; }
   }
-  const timer = new Promise((res) => setTimeout(() => res({ __timeout: true }), 30000));
+  const timer = new Promise((res) => setTimeout(() => res({ __timeout: true }), 60000));
   let r;
   try {
     r = await Promise.race([
-      window.__TAURI__.core.invoke("probe_size", { url: track.id, quality: "best" }),
+      window.__TAURI__.core.invoke("probe_size", { url: probeUrl, quality: "best" }),
       timer
     ]);
   } catch (e) { fallback("failed: " + e); return; }
   if (gen !== state.probeGen) return;
-  if (r && r.__timeout) { fallback("timed out after 30s"); return; }
+  if (r && r.__timeout) { fallback("timed out after 60s"); return; }
   const qs = (r && r.qualities) || [];
   const rows = qs.filter((q) => mode === "audio"
     ? (q.type === "audio" || (!q.height && (q.vcodec === "none" || !q.vcodec)))
