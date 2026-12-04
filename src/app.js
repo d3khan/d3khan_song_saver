@@ -166,6 +166,9 @@ function setupTabs() {
     const dl = $("mode-download");
     if (dl) dl.checked = true;
     state.sizeCache = {};
+      // FIX: Force quality dropdown to show in Bulk Mode
+      const qualityField = document.getElementById("quality-select")?.parentElement;
+      if (qualityField) qualityField.style.display = "";
     setMode();
   });
 }
@@ -225,11 +228,9 @@ async function resolveBulk() {
         r.forEach((t) => {
           if (t && t.id && !seen.has(t.id)) { seen.add(t.id); all.push(t); added++; }
         });
-        const _label = r.length === 1
-          ? (r[0].title || "track")
-          : ((r[0].folderName || r[0].folder_name || r[0].album || r[0].playlistTitle || "collection")
-              + " — " + added + " track" + (added === 1 ? "" : "s"));
-        addLog("Link " + (i + 1) + ": " + _label, "success");
+        const metaName = r[0].folderName || r[0].folder_name || r[0].album || r[0].playlistTitle || r[0].title || "Unknown";
+        const countMsg = r.length === 1 ? `Song: ${metaName}` : `Playlist/Album: ${metaName} (${added} tracks)`;
+        addLog(`Link ${i + 1}: ${countMsg}`, "success");
       } else { failed++; addLog("Link " + (i + 1) + " returned nothing: " + links[i], "warn"); }
     } catch (e) { failed++; addLog("Link " + (i + 1) + " failed: " + e, "error"); }
   }
@@ -307,6 +308,11 @@ async function probeAll(tracks) {
   for (let i = 0; i < list.length; i++) {
     if (gen !== state.probeGen) return;
     const t = list[i];
+        // FIX: Only probe sizes for YouTube / YouTube Music links
+        if (!/^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be|music\.youtube\.com)\//i.test(t.id)) {
+          addLog("Skipping size probe for non-YouTube link: " + (t.title || t.id), "info");
+          continue;
+        }
     if (state.sizeCache[t.id]) continue;
     setTotalText("Pricing " + (i + 1) + " / " + list.length + "…");
     try {
