@@ -19,6 +19,8 @@ jobs:
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -37,149 +39,95 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: '3.13'
 
       - name: Install Python dependencies
+        shell: bash
         run: |
           python -m pip install --upgrade pip
-          pip install pyinstaller
-          pip install "yt-dlp>=2024.11.18" ytmusicapi bgutil-ytdlp-pot-provider httpx httpcore anyio jeepney secretstorage pycryptodome websockets requests urllib3 mutagen brotli certifi curl_cffi
+          pip install pyinstaller -U "yt-dlp[default]" ytmusicapi bgutil-ytdlp-pot-provider httpx httpcore anyio jeepney secretstorage pycryptodome websockets requests urllib3 mutagen brotli certifi curl_cffi
 
-      - name: Make bundled binaries executable (Linux)
-        if: matrix.platform == 'ubuntu-22.04'
-        run: |
-          chmod +x src-tauri/binaries/* || true
-          chmod +x src-tauri/resources/pot-server/server/build/main.js || true
-
-      - name: Build searcher sidecar
+      - name: Build searcher and downloader sidecars
         shell: bash
         run: |
-          pyinstaller --onefile --noupx --clean --name searcher \
-            --version-file src-tauri/python/version_info.txt \
-            --version-file src-tauri/python/version_info.txt \
-            --collect-all yt_dlp \
-            --collect-submodules yt_dlp_plugins \
-            --collect-all jeepney \
-            --collect-all secretstorage \
-            --collect-all yt_dlp_ejs \
-            --collect-all ytmusicapi \
-            --collect-all \
-            --collect-all httpx \
-            --collect-all httpcore \
-            --collect-all anyio \
-            --hidden-import pycryptodome \
-            --hidden-import websockets \
-            --hidden-import requests \
-            --hidden-import urllib3 \
-            --hidden-import mutagen \
-            --hidden-import brotli \
-            --hidden-import certifi \
-            --hidden-import=_cffi_backend \
-            --collect-all curl_cffi \
-            --exclude-module gi \
-            --exclude-module tkinter \
-            --exclude-module spotify_scraper.cli \
-            src-tauri/python/searcher.py
-
-          # Rename to match Tauri v2 externalBin expectations
-          if [[ "$RUNNER_OS" == "Windows" ]]; then
-            mv dist/searcher.exe src-tauri/searcher-x86_64-pc-windows-msvc.exe
-          else
-            mv dist/searcher src-tauri/searcher-x86_64-unknown-linux-gnu
-          fi
-
-      - name: Build downloader sidecar
-        shell: bash
-        run: |
-          pyinstaller --onefile --noupx --clean --name downloader \
-            --version-file src-tauri/python/version_info_downloader.txt \
-            --version-file src-tauri/python/version_info_downloader.txt \
-            --collect-all yt_dlp \
-            --collect-submodules yt_dlp_plugins \
-            --collect-all jeepney \
-            --collect-all secretstorage \
-            --collect-all yt_dlp_ejs \
-            --collect-all ytmusicapi \
-            --collect-all \
-            --collect-all httpx \
-            --collect-all httpcore \
-            --collect-all anyio \
-            --hidden-import pycryptodome \
-            --hidden-import websockets \
-            --hidden-import requests \
-            --hidden-import urllib3 \
-            --hidden-import mutagen \
-            --hidden-import brotli \
-            --hidden-import certifi \
-            --hidden-import=_cffi_backend \
-            --collect-all curl_cffi \
-            --exclude-module gi \
-            --exclude-module tkinter \
-            --exclude-module spotify_scraper.cli \
-            src-tauri/python/downloader.py
-
-          # Rename to match Tauri v2 externalBin expectations
-          if [[ "$RUNNER_OS" == "Windows" ]]; then
-            mv dist/downloader.exe src-tauri/downloader-x86_64-pc-windows-msvc.exe
-          else
-            mv dist/downloader src-tauri/downloader-x86_64-unknown-linux-gnu
-          fi
-
-      - name: Prepare sidecars (Windows)
-        if: matrix.platform == 'windows-latest'
-        shell: bash
-        run: |
+          set -e
+          TRIPLE=$(rustc -vV | awk '/^host:/{print $2}')
           mkdir -p src-tauri/binaries
-          cp "$(ls dist/searcher*.exe 2>/dev/null || echo src-tauri/searcher-x86_64-pc-windows-msvc.exe)" src-tauri/binaries/searcher-x86_64-pc-windows-msvc.exe
-          cp "$(ls dist/downloader*.exe 2>/dev/null || echo src-tauri/downloader-x86_64-pc-windows-msvc.exe)" src-tauri/binaries/downloader-x86_64-pc-windows-msvc.exe
+          for sc in searcher downloader; do
+            NAME="$sc-$TRIPLE"
+            if [[ "$RUNNER_OS" == "Windows" ]]; then NAME="$NAME.exe"; fi
+            VF="src-tauri/python/version_info.txt"
+            [ "$sc" = "downloader" ] && VF="src-tauri/python/version_info_downloader.txt"
+            ARGS=(--onefile --noupx --clean --noconfirm --log-level WARN
+              --name "$NAME" --distpath src-tauri/binaries
+              --collect-all yt_dlp
+              --collect-submodules yt_dlp_plugins
+              --collect-all yt_dlp_ejs
+              --collect-all ytmusicapi
+              --collect-all httpx
+              --collect-all httpcore
+              --collect-all anyio
+              --collect-all jeepney
+              --collect-all secretstorage
+              --collect-all curl_cffi
+              --hidden-import Crypto
+              --hidden-import websockets
+              --hidden-import requests
+              --hidden-import urllib3
+              --hidden-import mutagen
+              --hidden-import brotli
+              --hidden-import certifi
+              --hidden-import _cffi_backend
+              --exclude-module gi
+              --exclude-module tkinter)
+            if [[ "$RUNNER_OS" == "Windows" ]]; then ARGS+=(--version-file "$VF"); fi
+            echo "== building $sc -> src-tauri/binaries/$NAME =="
+            pyinstaller "${ARGS[@]}" "src-tauri/python/$sc.py"
+          done
+          chmod +x src-tauri/binaries/* 2>/dev/null || true
+          ls -la src-tauri/binaries
 
-      - name: Prepare sidecars (Ubuntu)
-        if: matrix.platform == 'ubuntu-22.04'
-        run: |
-          mkdir -p src-tauri/binaries
-          cp "$(ls dist/searcher 2>/dev/null || echo src-tauri/searcher-x86_64-unknown-linux-gnu)" src-tauri/binaries/searcher-x86_64-unknown-linux-gnu
-          cp "$(ls dist/downloader 2>/dev/null || echo src-tauri/downloader-x86_64-unknown-linux-gnu)" src-tauri/binaries/downloader-x86_64-unknown-linux-gnu
-          cp src-tauri/python/version_info.txt src-tauri/binaries/version_info.txt
-          cp src-tauri/python/version_info_downloader.txt src-tauri/binaries/version_info_downloader.txt
-          chmod +x src-tauri/binaries/*
-
-      - name: Install Tauri CLI
-        run: npm install -g @tauri-apps/cli@latest
+      - name: Install frontend dependencies
+        shell: bash
+        run: npm ci
 
       - name: Download bundled FFmpeg
         shell: bash
         run: |
+          set -e
           mkdir -p src-tauri/binaries
           if [ "${{ matrix.platform }}" = "ubuntu-22.04" ]; then
-            curl -fsSL https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz | tar -xJ -C /tmp
+            curl -fsSL https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz -o /tmp/ffmpeg.tar.xz
+            tar -xJf /tmp/ffmpeg.tar.xz -C /tmp
             cp /tmp/ffmpeg-*-amd64-static/ffmpeg src-tauri/binaries/d3khan-ffmpeg-x86_64-unknown-linux-gnu
             chmod +x src-tauri/binaries/d3khan-ffmpeg-x86_64-unknown-linux-gnu
-            echo "  ✓ Linux ffmpeg downloaded"
+            echo "Linux ffmpeg downloaded"
           else
             curl -fsSL https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip -o /tmp/ffmpeg.zip
-            unzip -q /tmp/ffmpeg.zip -d /tmp
+            tar -xf /tmp/ffmpeg.zip -C /tmp
             cp /tmp/ffmpeg-master-latest-win64-gpl/bin/ffmpeg.exe src-tauri/binaries/d3khan-ffmpeg-x86_64-pc-windows-msvc.exe
-            echo "  ✓ Windows ffmpeg downloaded"
+            echo "Windows ffmpeg downloaded"
           fi
 
       - name: Download bundled Node
         shell: bash
         run: |
+          set -e
           mkdir -p src-tauri/binaries
-          NODE_VER=20.18.1
+          NODE_VER=24.24.0
           if [ "${{ matrix.platform }}" = "ubuntu-22.04" ]; then
             curl -fsSL "https://nodejs.org/dist/v${NODE_VER}/node-v${NODE_VER}-linux-x64.tar.xz" -o /tmp/node.tar.xz
             tar -xJf /tmp/node.tar.xz -C /tmp
             cp "/tmp/node-v${NODE_VER}-linux-x64/bin/node" src-tauri/binaries/d3khan-node-x86_64-unknown-linux-gnu
             chmod +x src-tauri/binaries/d3khan-node-x86_64-unknown-linux-gnu
-            echo "  Linux node placed"
+            echo "Linux node placed"
           else
             curl -fsSL "https://nodejs.org/dist/v${NODE_VER}/node-v${NODE_VER}-win-x64.zip" -o /tmp/node.zip
-            unzip -q /tmp/node.zip -d /tmp
+            tar -xf /tmp/node.zip -C /tmp
             cp "/tmp/node-v${NODE_VER}-win-x64/node.exe" src-tauri/binaries/d3khan-node-x86_64-pc-windows-msvc.exe
-            echo "  Windows node placed"
+            echo "Windows node placed"
           fi
-          ls -la src-tauri/binaries/ | grep -E 'ffmpeg|node' || true
+          ls -la src-tauri/binaries
 
       - name: Build and Release Tauri App
         uses: tauri-apps/tauri-action@v0

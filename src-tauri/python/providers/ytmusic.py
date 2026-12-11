@@ -1,8 +1,9 @@
-"""YouTube Music catalogue: filter='songs' (studio) or 'videos' (official MVs)."""
-import os, sys
+"""YouTube Music catalogue: filter='songs' (studio) or 'videos' (official MVs),
+plus album (browse/MPRE...) and playlist (playlist?list=...) links."""
+import os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.events import warn
-from .base import make_track
+from .base import Provider, make_track
 
 try:
     from ytmusicapi import YTMusic
@@ -70,3 +71,83 @@ def find_video_id(query, artist="", song="", duration_s=None, kind="songs"):
         return s
     best = max(res, key=score)
     return best.get("videoId")
+
+
+def _album_tracks(data, page_url, folder):
+    out = []
+    for i, t in enumerate(data.get("tracks") or []):
+        vid = t.get("videoId")
+        title = t.get("title") or ""
+        artists = [a.get("name", "") for a in (t.get("artists") or []) if a.get("name")]
+        track_id = "https://www.youtube.com/watch?v=%s" % vid if vid else title
+        out.append(make_track(
+            id=track_id,
+            title=title,
+            artists=artists or ["YouTube Music"],
+            cover_url=_thumbs(t) or _thumbs(data),
+            duration_ms=int((t.get("duration_seconds") or 0) * 1000),
+            track_number=i + 1,
+            folder_name=folder,
+            playlist_url=page_url,
+            album=folder,
+            source_kind="ytmusic"))
+    return out
+
+
+def album(browse_id):
+    """music.youtube.com/browse/MPRE... links."""
+    if not AVAILABLE or not browse_id:
+        return []
+    page_url = "https://music.youtube.com/browse/%s" % browse_id
+    try:
+        data = YTMusic().get_album(browse_id) or {}
+    except Exception as e:
+        warn("ytmusic album failed for %s: %s" % (browse_id, e))
+        return []
+    name = data.get("title") or "YouTube Music Album"
+    return _album_tracks(data, page_url, name)
+
+
+def playlist(playlist_id, limit=None):
+    """music.youtube.com/playlist?list=... links."""
+    if not AVAILABLE or not playlist_id:
+        return []
+    page_url = "https://music.youtube.com/playlist?list=%s" % playlist_id
+    try:
+        data = YTMusic().get_playlist(playlist_id, limit=limit) or {}
+    except Exception as e:
+        warn("ytmusic playlist failed for %s: %s" % (playlist_id, e))
+        return []
+    name = data.get("title") or "YouTube Music Playlist"
+    return _album_tracks(data, page_url, name)
+
+
+class YTMusicProvider(Provider):
+    name = "ytmusic"
+    hosts = ("music.youtube.com",)
+    role = "resolve"
+
+    def matches(self, url):
+        return "music.youtube.com" in (url or "").lower()
+
+    def tracks(self, url):
+        u = (url or "").strip()
+        if "/browse/" in u:
+            bid = u.split("/browse/")[-1].split("?")[0].split("&")[0]
+            return album(bid)
+        m = re.search(r"[?&]list=([A-Za-z0-9_-]+)", u)
+        if m and "watch" not in u and "/playlist" in u:
+            tracks = playlist(m.group(1))
+            if not tracks:
+                from . import youtube
+                try:
+                    _, tracks = youtube.playlist(u)
+                except Exception as e:
+                    warn("yt-dlp playlist fallback failed: %s" % e)
+                    tracks = []
+            return tracks
+        from . import youtube
+        return youtube.single(u)
+
+
+PROVIDER = YTMusicProvider()

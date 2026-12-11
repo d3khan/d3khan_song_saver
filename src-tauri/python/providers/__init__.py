@@ -2,7 +2,7 @@
 from .base import Provider, make_track
 from . import youtube, ytmusic, spotify
 
-REGISTRY = [youtube.PROVIDER, spotify.PROVIDER]
+REGISTRY = [ytmusic.PROVIDER, youtube.PROVIDER, spotify.PROVIDER]
 DEFAULT_LIMIT = 20
 
 def _normalise(u):
