@@ -5,7 +5,6 @@ pub mod download;
 pub mod metadata;
 pub mod resolver;
 pub mod sidecar;
-pub mod spotify_api;
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
