@@ -104,7 +104,7 @@ jobs:
             echo "Linux ffmpeg downloaded"
           else
             curl -fsSL https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip -o /tmp/ffmpeg.zip
-            unzip -q /tmp/ffmpeg.zip -d /tmp
+            7z x -y -o/tmp /tmp/ffmpeg.zip >/dev/null
             cp /tmp/ffmpeg-master-latest-win64-gpl/bin/ffmpeg.exe src-tauri/binaries/daver-ffmpeg-x86_64-pc-windows-msvc.exe
             echo "Windows ffmpeg downloaded"
           fi
@@ -123,7 +123,7 @@ jobs:
             echo "Linux node placed"
           else
             curl -fsSL "https://nodejs.org/dist/v${NODE_VER}/node-v${NODE_VER}-win-x64.zip" -o /tmp/node.zip
-            unzip -q /tmp/node.zip -d /tmp
+            7z x -y -o/tmp /tmp/node.zip >/dev/null
             cp "/tmp/node-v${NODE_VER}-win-x64/node.exe" src-tauri/binaries/daver-node-x86_64-pc-windows-msvc.exe
             echo "Windows node placed"
           fi
