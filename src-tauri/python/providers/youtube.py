@@ -257,6 +257,15 @@ def formats(url: str):
         return ydl.extract_info(url, download=False)
 
 
+def fast_formats(url: str):
+    """Fast format extraction without PO token server — for size probing only."""
+    opts = {"quiet": True, "no_warnings": True, "skip_download": True,
+            "noplaylist": True, "socket_timeout": 8, "retries": 1,
+            "extractor_retries": 1, "force_ipv4": True}
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        return ydl.extract_info(url, download=False)
+
+
 class YouTube(Provider):
     name = "youtube"
     hosts = ("youtube.com", "youtu.be", "music.youtube.com")

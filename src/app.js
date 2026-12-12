@@ -368,34 +368,86 @@
     $("stat-size").textContent = bytes ? (est ? "≈ " : "") + mb + " MB" : "—";
   }
 
+  const PROBE_CONCURRENCY = 4;
+
+  function loadSizeCache() {
+    try {
+      const raw = localStorage.getItem("daver-size-cache");
+      if (!raw) return;
+      const data = JSON.parse(raw);
+      if (data && typeof data === "object" && data.v === 1 && data.cache) {
+        const now = Date.now();
+        const TTL = 7 * 24 * 60 * 60 * 1000; // 7 days
+        Object.keys(data.cache).forEach(k => {
+          const entry = data.cache[k];
+          if (entry && entry.ts && now - entry.ts < TTL && Array.isArray(entry.q)) {
+            state.sizeCache[k] = entry.q;
+          }
+        });
+      }
+    } catch (e) { console.warn("loadSizeCache failed", e); }
+  }
+
+  function saveSizeCache() {
+    try {
+      const cache = {};
+      const now = Date.now();
+      let count = 0;
+      Object.keys(state.sizeCache).forEach(k => {
+        if (state.sizeCache[k] && state.sizeCache[k].length && count < 500) {
+          cache[k] = { ts: now, q: state.sizeCache[k] };
+          count++;
+        }
+      });
+      localStorage.setItem("daver-size-cache", JSON.stringify({ v: 1, cache }));
+    } catch (e) { console.warn("saveSizeCache failed", e); }
+  }
+
+  async function probeOne(t, gen) {
+    let probeUrl = t.id;
+    if (!YT_RE.test(t.id)) {
+      try {
+        const tr = await invoke("resolve_target", {
+          query: t.id, song: t.title || "", artist: t.artist || "",
+          mediaMode: state.mediaMode, durationS: (t.durationMs || 0) / 1000
+        });
+        if (tr && tr.target && YT_RE.test(tr.target)) probeUrl = tr.target;
+        else { state.sizeCache[t.id] = []; return; }
+      } catch (e) { state.sizeCache[t.id] = []; return; }
+    }
+    if (state.sizeCache[t.id]) return;
+    try {
+      const r = await invoke("probe_size", { url: probeUrl, quality: "best", fast: true });
+      if (gen !== state.probeGen) return;
+      state.sizeCache[t.id] = (r && r.qualities) || [];
+    } catch (e) {
+      if (gen === state.probeGen) state.sizeCache[t.id] = [];
+    }
+  }
+
   async function probeAll(tracks) {
     const gen = ++state.probeGen;
-    const list = (tracks || []).filter(t => t && t.id);
-    for (let i = 0; i < list.length; i++) {
-      if (gen !== state.probeGen) return;
-      const t = list[i];
-      let probeUrl = t.id;
-      if (!YT_RE.test(t.id)) {
-        try {
-          const tr = await invoke("resolve_target", {
-            query: t.id, song: t.title || "", artist: t.artist || "",
-            mediaMode: state.mediaMode, durationS: (t.durationMs || 0) / 1000
-          });
-          if (tr && tr.target && YT_RE.test(tr.target)) probeUrl = tr.target;
-          else { addLog("No YouTube target for " + (t.title || t.id) + " — size unknown", "warn"); state.sizeCache[t.id] = []; continue; }
-        } catch (e) { addLog("Target resolve failed for " + (t.title || t.id), "warn"); state.sizeCache[t.id] = []; continue; }
+    const list = (tracks || []).filter(t => t && t.id && !state.sizeCache[t.id]);
+    let done = 0;
+    const total = list.length;
+    const worker = async () => {
+      while (true) {
+        if (gen !== state.probeGen) return;
+        const t = list.shift();
+        if (!t) return;
+        await probeOne(t, gen);
+        done++;
+        if (gen === state.probeGen && total > 0) {
+          setTotalText("Pricing " + done + " / " + total + "…");
+          updateTotal();
+        }
       }
-      if (state.sizeCache[t.id]) continue;
-      setTotalText("Pricing " + (i + 1) + " / " + list.length + "…");
-      try {
-        const r = await invoke("probe_size", { url: probeUrl, quality: "best" });
-        state.sizeCache[t.id] = (r && r.qualities) || [];
-      } catch (e) {
-        state.sizeCache[t.id] = [];
-        addLog("Size probe failed for " + (t.title || t.id), "warn");
-      }
-    }
-    if (gen === state.probeGen) updateTotal();
+    };
+    const workers = [];
+    const n = Math.min(PROBE_CONCURRENCY, list.length);
+    for (let i = 0; i < n; i++) workers.push(worker());
+    await Promise.all(workers);
+    if (gen === state.probeGen) { updateTotal(); saveSizeCache(); }
   }
 
   async function resolveSingle(query) {
@@ -562,16 +614,16 @@
         else { fallback("no YouTube target found"); return; }
       } catch (e) { fallback("target resolve failed: " + e); return; }
     }
-    const timer = new Promise(res => setTimeout(() => res({ __timeout: true }), 60000));
+    const timer = new Promise(res => setTimeout(() => res({ __timeout: true }), 15000));
     let r;
     try {
       r = await Promise.race([
-        invoke("probe_size", { url: probeUrl, quality: "best" }),
+        invoke("probe_size", { url: probeUrl, quality: "best", fast: true }),
         timer
       ]);
     } catch (e) { fallback("failed: " + e); return; }
     if (gen !== state.probeGen) return;
-    if (r && r.__timeout) { fallback("timed out after 60s"); return; }
+    if (r && r.__timeout) { fallback("timed out after 15s"); return; }
     const qs = (r && r.qualities) || [];
     const rows = qs.filter(q => mode === "audio"
       ? (q.type === "audio" || (!q.height && (q.vcodec === "none" || !q.vcodec)))
@@ -591,7 +643,7 @@
           " · " + (q.vcodec || "codec unknown") + " · " + sz + "</option>";
       }
     });
-    if (state.sizeCache) state.sizeCache[track.id] = qs;
+    if (state.sizeCache) { state.sizeCache[track.id] = qs; saveSizeCache(); }
     finish(html);
   }
 
@@ -943,6 +995,7 @@
       }
     });
     initTheme();
+    loadSizeCache();
     setView("single");
     setMode();
     loadSettings();

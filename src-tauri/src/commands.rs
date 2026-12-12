@@ -96,9 +96,14 @@ pub async fn search_youtube(app: AppHandle, query: String, limit: Option<u32>, m
     Ok(metas.into_iter().map(to_result).collect())
 }
 #[tauri::command(rename_all = "camelCase")]
-pub async fn probe_size(app: AppHandle, url: String, quality: Option<String>) -> Result<serde_json::Value, String> {
+pub async fn probe_size(app: AppHandle, url: String, quality: Option<String>, fast: Option<bool>) -> Result<serde_json::Value, String> {
     let q = quality.unwrap_or_else(|| "best".to_string());
-    crate::sidecar::call(&app, "daver-searcher", &["--formats", url.as_str(), q.as_str()]).await
+    let args: Vec<&str> = if fast.unwrap_or(false) {
+        vec!["--formats-fast", url.as_str(), q.as_str()]
+    } else {
+        vec!["--formats", url.as_str(), q.as_str()]
+    };
+    crate::sidecar::call(&app, "daver-searcher", &args).await
 }
 #[tauri::command(rename_all = "camelCase")]
 pub async fn pick_folder(app: AppHandle) -> Result<Option<String>, String> {

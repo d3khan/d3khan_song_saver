@@ -149,9 +149,9 @@ def _combine(v_bytes, v_kind, a_bytes, a_kind):
     return v_bytes + a_bytes, kind
 
 
-def cmd_formats(url, quality="best"):
+def cmd_formats(url, quality="best", fast=False):
     try:
-        info = youtube.formats(url)
+        info = youtube.fast_formats(url) if fast else youtube.formats(url)
         dur  = info.get("duration") or 0
         fmts = info.get("formats") or []
         cap  = formats.height_cap(quality)
@@ -229,13 +229,13 @@ def cmd_formats(url, quality="best"):
         fail(e)
 
 
-def _formats_bounded(url, quality="best", seconds=60):
+def _formats_bounded(url, quality="best", seconds=15, fast=False):
     """Always emit a result or a failure within `seconds` so the UI never hangs."""
     import threading
     done = threading.Event()
     def work():
         try:
-            cmd_formats(url, quality)
+            cmd_formats(url, quality, fast=fast)
         except Exception as e:
             fail(e)
         finally:
@@ -270,6 +270,8 @@ def main():
         cmd_playlist(a[1] if len(a) > 1 else "")
     elif a[0] == "--formats":
         _formats_bounded(a[1] if len(a) > 1 else "", a[2] if len(a) > 2 else "best")
+    elif a[0] == "--formats-fast":
+        _formats_bounded(a[1] if len(a) > 1 else "", a[2] if len(a) > 2 else "best", fast=True)
     elif a[0] == "--target":
         try:
             ds = float(a[5]) if len(a) > 5 and a[5] else None
