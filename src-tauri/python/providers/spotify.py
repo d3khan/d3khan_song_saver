@@ -102,11 +102,12 @@ def _to_track(item, i, folder, page_url, cover_fallback, collection_cover=None):
     uri = item.get("uri") or ""
     tid = uri.split(":")[-1] if uri.startswith("spotify:track:") else ""
     page = "https://open.spotify.com/track/%s" % tid if tid else page_url
+    track_cover = _cover(item)
     return make_track(
         id=page,
         title=item.get("title") or item.get("name") or "Unknown",
         artists=_artists_of(item) or ["Spotify"],
-        cover_url=_cover(item) or cover_fallback,
+        cover_url=track_cover,
         duration_ms=int(item.get("duration") or 0),
         track_number=(i + 1) if i is not None else None,
         folder_name=folder,
@@ -151,7 +152,7 @@ class SpotifyProvider:
         for i, item in enumerate(track_list):
             if not item or item.get("entityType") not in (None, "track"):
                 continue
-            out.append(_to_track(item, i, name, page, cover, collection_cover=cover))
+            out.append(_to_track(item, i, name, page, None, collection_cover=cover))
         if kind == "playlist" and len(out) >= 100:
             warn("Spotify embed caps playlists at 100 tracks — '%s' may be truncated "
                  "(Web API playlist-items needs user auth, client-credentials gets 403)" % name)
