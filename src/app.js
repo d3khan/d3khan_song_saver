@@ -244,7 +244,6 @@
       if (syncCard) syncCard.style.display = "none";
       const dl = $("mode-download"); if (dl) dl.checked = true;
       state.mode = "download";
-      state.sizeCache = {};
       setMode();
       $("bulk-note").textContent = "⚠ Sync is not supported in bulk link mode — bulk always downloads.";
     } else {
@@ -973,6 +972,8 @@
     });
     wireUtilityControls();
     document.addEventListener("click", (e) => {
+      // Don't hide search results when interacting with any UI control
+      if (e.target.closest('button, input, select, textarea, [role="tab"]')) return;
       const input = $("url-input");
       const results = $("search-results");
       const findBtn = $("find-btn");
@@ -996,6 +997,7 @@
     });
     initTheme();
     loadSizeCache();
+    setActivityOpen(true);
     setView("single");
     setMode();
     loadSettings();
