@@ -27,5 +27,5 @@ pub fn find_bundled_binary(name: &str) -> Option<PathBuf> {
     None
 }
 pub fn find_ffmpeg() -> Option<PathBuf> {
-    find_bundled_binary("d3khan-ffmpeg").or_else(|| which::which("ffmpeg").ok())
+    find_bundled_binary("daver-ffmpeg").or_else(|| which::which("ffmpeg").ok())
 }

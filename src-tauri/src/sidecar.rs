@@ -25,7 +25,7 @@ pub async fn call(app: &AppHandle, name: &str, args: &[&str]) -> Result<Value, S
 
 pub async fn run_download<F>(app: &AppHandle, args: Vec<String>, mut on_event: F) -> Result<Option<PathBuf>, String>
 where F: FnMut(Value) {
-    let cmd = app.shell().sidecar("downloader").map_err(|e| format!("Sidecar error: {e}"))?;
+    let cmd = app.shell().sidecar("daver-downloader").map_err(|e| format!("Sidecar error: {e}"))?;
     let (mut rx, _child) = cmd.args(args.iter().map(String::as_str).collect::<Vec<&str>>())
         .spawn().map_err(|e| format!("Spawn failed: {e}"))?;
     let mut path: Option<PathBuf> = None;

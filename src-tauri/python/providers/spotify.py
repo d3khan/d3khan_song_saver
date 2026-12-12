@@ -19,6 +19,14 @@ KINDS = ("track", "album", "playlist", "artist", "episode", "show")
 RE_URL = re.compile(r"open\.spotify\.com/(%s)/([A-Za-z0-9]+)" % "|".join(KINDS))
 RE_NEXT = re.compile(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', re.S)
 
+_CLIENT = None
+def _client():
+    """Shared httpx client with connection pooling (one per sidecar process)."""
+    global _CLIENT
+    if _CLIENT is None:
+        _CLIENT = httpx.Client(follow_redirects=True, timeout=30, headers=UA)
+    return _CLIENT
+
 
 def _normalise(url):
     u = (url or "").strip().split("?")[0]
@@ -33,8 +41,7 @@ def _parse_kind_id(url):
     u = _normalise(url)
     if "spotify.link" in u:
         try:
-            with httpx.Client(follow_redirects=True, timeout=30, headers=UA) as c:
-                u = str(c.get(u).url)
+            u = str(_client().get(u).url)
         except Exception as e:
             warn("spotify.link resolve failed: %s" % e)
     m = RE_URL.search(u)
@@ -44,8 +51,7 @@ def _parse_kind_id(url):
 
 
 def _embed_entity(kind, sid):
-    with httpx.Client(follow_redirects=True, timeout=30, headers=UA) as c:
-        r = c.get("https://open.spotify.com/embed/%s/%s" % (kind, sid))
+    r = _client().get("https://open.spotify.com/embed/%s/%s" % (kind, sid))
     if r.status_code != 200:
         raise RuntimeError("Spotify embed HTTP %s for %s/%s" % (r.status_code, kind, sid))
     m = RE_NEXT.search(r.text)
@@ -78,7 +84,7 @@ def _artists_of(item):
     return [a.get("name") for a in (item.get("artists") or []) if a.get("name")]
 
 
-def _to_track(item, i, folder, page_url, cover_fallback):
+def _to_track(item, i, folder, page_url, cover_fallback, collection_cover=None):
     uri = item.get("uri") or ""
     tid = uri.split(":")[-1] if uri.startswith("spotify:track:") else ""
     page = "https://open.spotify.com/track/%s" % tid if tid else page_url
@@ -93,6 +99,7 @@ def _to_track(item, i, folder, page_url, cover_fallback):
         playlist_url=page_url if folder else None,
         album=(item.get("album") or {}).get("name") if isinstance(item.get("album"), dict) else None,
         source_kind="spotify",
+        playlist_cover_url=collection_cover if folder else None,
     )
 
 
@@ -129,7 +136,7 @@ class SpotifyProvider:
         for i, item in enumerate(track_list):
             if not item or item.get("entityType") not in (None, "track"):
                 continue
-            out.append(_to_track(item, i, name, page, cover))
+            out.append(_to_track(item, i, name, page, cover, collection_cover=cover))
         return out
 
 

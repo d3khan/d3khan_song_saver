@@ -12,6 +12,14 @@ except Exception as e:
     warn("ytmusicapi not available: %s" % e)
     AVAILABLE = False
 
+_YTM = None
+def _ytm():
+    """Singleton YTMusic client — one session per sidecar process."""
+    global _YTM
+    if _YTM is None:
+        _YTM = YTMusic()
+    return _YTM
+
 BAD_WORDS = ("live", "remix", "cover", "sped up", "slowed", "instrumental")
 
 def _thumbs(r):
@@ -23,7 +31,7 @@ def search(query, limit=20, mode="audio"):
         return []
     filt = "videos" if mode == "video" else "songs"
     try:
-        res = YTMusic().search(query, filter=filt, limit=limit)
+        res = _ytm().search(query, filter=filt, limit=limit)
     except Exception as e:
         warn("ytmusic search failed: %s" % e)
         return []
@@ -52,7 +60,7 @@ def find_video_id(query, artist="", song="", duration_s=None, kind="songs"):
     if not AVAILABLE or not query:
         return None
     try:
-        res = YTMusic().search(query, filter=kind, limit=10)
+        res = _ytm().search(query, filter=kind, limit=10)
     except Exception as e:
         warn("ytmusic lookup failed: %s" % e)
         return None
@@ -74,6 +82,7 @@ def find_video_id(query, artist="", song="", duration_s=None, kind="songs"):
 
 
 def _album_tracks(data, page_url, folder):
+    collection_cover = _thumbs(data)
     out = []
     for i, t in enumerate(data.get("tracks") or []):
         vid = t.get("videoId")
@@ -84,13 +93,14 @@ def _album_tracks(data, page_url, folder):
             id=track_id,
             title=title,
             artists=artists or ["YouTube Music"],
-            cover_url=_thumbs(t) or _thumbs(data),
+            cover_url=_thumbs(t) or collection_cover,
             duration_ms=int((t.get("duration_seconds") or 0) * 1000),
             track_number=i + 1,
             folder_name=folder,
             playlist_url=page_url,
             album=folder,
-            source_kind="ytmusic"))
+            source_kind="ytmusic",
+            playlist_cover_url=collection_cover))
     return out
 
 
@@ -100,7 +110,7 @@ def album(browse_id):
         return []
     page_url = "https://music.youtube.com/browse/%s" % browse_id
     try:
-        data = YTMusic().get_album(browse_id) or {}
+        data = _ytm().get_album(browse_id) or {}
     except Exception as e:
         warn("ytmusic album failed for %s: %s" % (browse_id, e))
         return []
@@ -114,7 +124,7 @@ def playlist(playlist_id, limit=None):
         return []
     page_url = "https://music.youtube.com/playlist?list=%s" % playlist_id
     try:
-        data = YTMusic().get_playlist(playlist_id, limit=limit) or {}
+        data = _ytm().get_playlist(playlist_id, limit=limit) or {}
     except Exception as e:
         warn("ytmusic playlist failed for %s: %s" % (playlist_id, e))
         return []

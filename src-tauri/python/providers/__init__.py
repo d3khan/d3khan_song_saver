@@ -20,10 +20,10 @@ def find(url):
     return None
 
 def split_envelope(text):
-    """UI transport: 'd3k:video:<query>'. Stripped here — YouTube gets the raw query."""
+    """UI transport: 'daver:video:<query>'. Stripped here — YouTube gets the raw query."""
     t = text or ""
-    if t.startswith("d3k:"):
-        mode, _, q = t[4:].partition(":")
+    if t.startswith("daver:"):
+        mode, _, q = t[6:].partition(":")
         if mode in ("audio", "video"):
             return q, mode, True
     return t, "audio", False

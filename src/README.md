@@ -1,4 +1,4 @@
-# Frontend - d3khan song saver
+# Frontend - daver
 
 Vanilla HTML/CSS/JS frontend for the Tauri v2 desktop app. No frameworks, no
 bundler, no npm, no CDN or web-font fetches — system fonts only.

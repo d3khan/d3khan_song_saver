@@ -3,7 +3,7 @@ pub async fn video_to_audio(video: &Path, audio: &Path, ffmpeg: &Path,
     cover_url: Option<&str>, title: &str, artist: &str) -> Result<(), String> {
     let cover: Option<std::path::PathBuf> = match cover_url {
         Some(url) => {
-            let tmp = std::env::temp_dir().join(format!("d3khan_cover_{}.jpg", std::process::id()));
+            let tmp = std::env::temp_dir().join(format!("daver_cover_{}.jpg", std::process::id()));
             match reqwest::Client::new().get(url).send().await {
                 Ok(resp) => match resp.bytes().await {
                     Ok(bytes) => { if std::fs::write(&tmp, &bytes).is_ok() { Some(tmp) } else { None } }

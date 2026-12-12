@@ -1,7 +1,7 @@
-# d3khan song saver
+# daver
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Release](https://img.shields.io/github/v/release/d3khan/d3khan_song_saver?label=Latest%20Release)](https://github.com/d3khan/d3khan_song_saver/releases)
+[![Release](https://img.shields.io/github/v/release/d3khan/daver?label=Latest%20Release)](https://github.com/d3khan/daver/releases)
 
 A cross-platform desktop app (**Tauri v2 + Rust + Python**) that turns Spotify links, YouTube links, YouTube Music links, or plain search queries into properly tagged **MP3** or **MP4** files.
 
@@ -13,7 +13,7 @@ A cross-platform desktop app (**Tauri v2 + Rust + Python**) that turns Spotify l
 
 **Zero external binaries required.** Search, playlist expansion and downloads all run inside the frozen Python sidecar. You do **not** need `yt-dlp` installed on your system, and the app no longer shells out to it.
 
-**Private FFmpeg, cached properly.** The app ships its own `d3khan-ffmpeg`, so it never overwrites or conflicts with your system FFmpeg. It is staged once into a persistent cache instead of a fresh temp copy per track — a 300-song playlist no longer leaves gigabytes in your temp folder.
+**Private FFmpeg, cached properly.** The app ships its own `daver-ffmpeg`, so it never overwrites or conflicts with your system FFmpeg. It is staged once into a persistent cache instead of a fresh temp copy per track — a 300-song playlist no longer leaves gigabytes in your temp folder.
 
 **Smart data saver (YouTube sources only).** In Audio mode, if the track came from a YouTube link and you already have its video on disk, the app converts that local video to MP3 with the bundled FFmpeg — **zero bytes downloaded** — and embeds cover art plus title/artist tags. Spotify and search-metadata downloads always fetch fresh official audio instead.
 
@@ -40,7 +40,7 @@ A cross-platform desktop app (**Tauri v2 + Rust + Python**) that turns Spotify l
 | **Python 3.10+** | Builds the two sidecars with PyInstaller |
 | **Linux webkit deps** | `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf` |
 
-FFmpeg is downloaded and bundled automatically by CI. For local development, drop a copy into `src-tauri/binaries/` named `d3khan-ffmpeg-<your-target-triple>`.
+FFmpeg is downloaded and bundled automatically by CI. For local development, drop a copy into `src-tauri/binaries/` named `daver-ffmpeg-<your-target-triple>`.
 
 ## 🏗️ Build
 

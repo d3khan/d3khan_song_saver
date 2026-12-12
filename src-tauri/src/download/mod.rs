@@ -20,7 +20,7 @@ pub async fn download_batch(app: &AppHandle, tracks: Vec<TrackMeta>, output_dir:
     let is_video = media_mode == "video";
     let ffmpeg_path = paths::find_ffmpeg().ok_or_else(|| "FFmpeg not found.".to_string())?;
     let ffmpeg_str = ffmpeg_path.to_string_lossy().to_string();
-    let mut folder_state: Option<(PathBuf, state::PlaylistState)> = None;
+    let mut folder_state: Option<(PathBuf, state::SaveStateV2)> = None;
     let mut last_state_path = PathBuf::new();
     for (i, meta) in tracks.iter().enumerate() {
         let is_youtube = meta.id.starts_with("http")
@@ -32,6 +32,7 @@ pub async fn download_batch(app: &AppHandle, tracks: Vec<TrackMeta>, output_dir:
         let needs_load = folder_state.as_ref().map(|(p, _)| p != &state_path).unwrap_or(true);
         if needs_load { folder_state = Some((state_path.clone(), state::load_or_new(&state_path, meta))); }
         let (_, st) = folder_state.as_mut().unwrap();
+        st.update_from_meta(meta, meta.playlist_cover_url.clone());
         let file_stem = paths::stem(&meta.title, &meta.artists.join(", "));
         let out_base = target_dir.join(&file_stem);
         let audio_base = audio_dir.join(&file_stem);
@@ -50,8 +51,7 @@ pub async fn download_batch(app: &AppHandle, tracks: Vec<TrackMeta>, output_dir:
                         &meta.title, &meta.artists.join(", ")).await {
                         Ok(()) => {
                             let key = state::sync_key(meta, "audio");
-                            st.downloaded_tracks.insert(key.clone());
-                            st.manifest.insert(key, ap.to_string_lossy().to_string());
+                            st.record_download(&key, &ap, i);
                             state::save(&state_path, st);
                             let _ = app.emit("download-progress", json!({"percent": ((i as f64 + 1.0) / total as f64) * 100.0,
                                 "status": format!("Converted (bandwidth saved): {}", meta.title)}));
@@ -66,13 +66,12 @@ pub async fn download_batch(app: &AppHandle, tracks: Vec<TrackMeta>, output_dir:
         let exts: &[&str] = if is_video { &["mp4", "webm", "mkv", "m4a"] } else { &["mp3", "m4a", "opus", "webm"] };
         if !overwrite_mode {
             let key = state::sync_key(meta, media_mode);
-            if st.downloaded_tracks.contains(&key) {
+            if st.has(&key) {
                 let _ = app.emit("download-progress", json!({"percent": ((i as f64 + 1.0) / total as f64) * 100.0, "status": format!("Skipped: {}", meta.title)}));
                 continue;
             }
             if let Some(ex) = exts.iter().map(|e| out_base.with_extension(e)).find(|p| p.exists()) {
-                st.downloaded_tracks.insert(key.clone());
-                st.manifest.insert(key, ex.to_string_lossy().to_string());
+                st.record_download(&key, &ex, i);
                 state::save(&state_path, st);
                 let _ = app.emit("download-progress", json!({"percent": ((i as f64 + 1.0) / total as f64) * 100.0, "status": format!("Skipped (exists): {}", meta.title)}));
                 continue;
@@ -86,9 +85,6 @@ pub async fn download_batch(app: &AppHandle, tracks: Vec<TrackMeta>, output_dir:
         let mut success = false; let mut attempts = 0u32;
         let mut final_path: Option<PathBuf> = None;
         let mut error_emitted = false; let mut bot_paused = false;
-        let _ = app.emit("download-progress", json!({"percent": (i as f64 / total as f64) * 100.0,
-            "status": format!("Waiting 5s before downloading {}...", meta.title)}));
-        sleep(Duration::from_secs(5)).await;
         while attempts < MAX_ATTEMPTS && !success {
             if attempts > 0 {
                 let _ = app.emit("download-progress", json!({"percent": (i as f64 / total as f64) * 100.0,
@@ -100,7 +96,9 @@ pub async fn download_batch(app: &AppHandle, tracks: Vec<TrackMeta>, output_dir:
             }
             let args = vec![query.clone(), out_base.to_string_lossy().to_string(), ffmpeg_str.clone(),
                 meta.title.clone(), meta.artists.join(", "), media_mode.to_string(),
-                meta.duration_ms.to_string(), quality.to_string()];
+                meta.duration_ms.to_string(), quality.to_string(),
+                meta.playlist_cover_url.clone().unwrap_or_default(),
+                meta.cover_url.clone().unwrap_or_default()];
             let app_evt = app.clone(); let title = meta.title.clone();
             let base_pct = (i as f64 / total as f64) * 100.0;
             let outcome = sidecar::run_download(app, args, move |v| {
@@ -146,8 +144,7 @@ pub async fn download_batch(app: &AppHandle, tracks: Vec<TrackMeta>, output_dir:
         }
         if success {
             let key = state::sync_key(meta, media_mode);
-            st.downloaded_tracks.insert(key.clone());
-            if let Some(ref p) = final_path { st.manifest.insert(key, p.to_string_lossy().to_string()); }
+            if let Some(ref p) = final_path { st.record_download(&key, p, i); }
             state::save(&state_path, st);
             let _ = app.emit("download-progress", json!({"percent": ((i as f64 + 1.0) / total as f64) * 100.0, "status": format!("Finished {}", meta.title)}));
         } else if !error_emitted {

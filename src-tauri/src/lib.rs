@@ -5,6 +5,7 @@ pub mod download;
 pub mod metadata;
 pub mod resolver;
 pub mod sidecar;
+pub mod spotify_api;
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -40,11 +41,11 @@ pub fn run() {
             if now >= EXPIRY_UNIX {
                 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
                 let should_update = app.dialog()
-                    .message("This version of d3khan song saver has expired.\n\nClick 'Update' to go to the latest release.")
+                    .message("This version of daver has expired.\n\nClick 'Update' to go to the latest release.")
                     .title("Version Expired").kind(MessageDialogKind::Error)
                     .buttons(MessageDialogButtons::OkCancelCustom("Update".into(), "Exit".into())).blocking_show();
                 if should_update {
-                    let url = "https://github.com/d3khan/d3khan_song_saver/releases";
+                    let url = "https://github.com/d3khan/daver/releases";
                     #[cfg(target_os = "windows")] let _ = std::process::Command::new("cmd").args(["/C", "start", url]).spawn();
                     #[cfg(target_os = "macos")] let _ = std::process::Command::new("open").arg(url).spawn();
                     #[cfg(target_os = "linux")] let _ = std::process::Command::new("xdg-open").arg(url).spawn();

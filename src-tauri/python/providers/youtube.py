@@ -38,7 +38,7 @@ def _thumb(v, vid):
     return "https://i.ytimg.com/vi/%s/hqdefault.jpg" % vid if vid else None
 
 
-def _entry(v, i=None, playlist=None, url=None):
+def _entry(v, i=None, playlist=None, url=None, playlist_cover=None):
     vid = v.get("id") or ""
     dur = v.get("duration") or 0
     artist = _clean_artist(v.get("uploader") or v.get("channel")
@@ -54,6 +54,7 @@ def _entry(v, i=None, playlist=None, url=None):
         folder_name=playlist,
         playlist_url=url,
         source_kind="direct",
+        playlist_cover_url=playlist_cover if playlist else None,
     )
 
 
@@ -92,9 +93,9 @@ def _find_node():
     except Exception:
         arch = "x86_64"
     if sys.platform == "win32":
-        names = ["d3khan-node-x86_64-pc-windows-msvc.exe", "d3khan-node.exe", "node.exe"]
+        names = ["daver-node-x86_64-pc-windows-msvc.exe", "daver-node.exe", "node.exe"]
     else:
-        names = ["d3khan-node-%s-unknown-linux-gnu" % arch, "d3khan-node"]
+        names = ["daver-node-%s-unknown-linux-gnu" % arch, "daver-node"]
     exe_dir = os.path.dirname(os.path.abspath(sys.executable))
     roots = [os.path.join(root, "binaries"),
              os.path.join(os.getcwd(), "src-tauri", "binaries"),
@@ -151,7 +152,7 @@ def runtime_opts():
     try:
         import json
         cfgp = os.path.join(os.path.expanduser("~"), ".config",
-                            "d3khan-song-saver", "cookies.json")
+                            "daver", "cookies.json")
         if os.path.isfile(cfgp):
             with open(cfgp) as fh:
                 cc = json.load(fh)
@@ -173,7 +174,7 @@ def runtime_opts():
     try:
         import json
         cfgp = os.path.join(os.path.expanduser("~"), ".config",
-                            "d3khan-song-saver", "cookies.json")
+                            "daver", "cookies.json")
         if os.path.isfile(cfgp):
             with open(cfgp) as fh:
                 cc = json.load(fh)
@@ -210,7 +211,11 @@ def playlist(url: str):
         info = ydl.extract_info(url, download=False)
     name = (info or {}).get("title") or "YouTube Playlist"
     entries = [v for v in ((info or {}).get("entries") or []) if v and v.get("id")]
-    return name, [_entry(v, i, name, url) for i, v in enumerate(entries)]
+    thumbs = (info or {}).get("thumbnails") or []
+    pl_cover = thumbs[-1].get("url") if thumbs and isinstance(thumbs[-1], dict) else None
+    if not pl_cover and entries:
+        pl_cover = _thumb(entries[0], entries[0].get("id") or "")
+    return name, [_entry(v, i, name, url, playlist_cover=pl_cover) for i, v in enumerate(entries)]
 
 
 def single(url: str):

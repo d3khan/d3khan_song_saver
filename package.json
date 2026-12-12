@@ -1,8 +1,8 @@
 {
-  "name": "d3khan-song-saver",
+  "name": "daver",
   "private": true,
-  "version": "0.3.3",
-  "description": "d3khan song saver - Tauri v2 desktop app that downloads and syncs Spotify playlists as tagged MP3s.",
+  "version": "0.3.4",
+  "description": "daver - Tauri v2 desktop app that downloads and syncs Spotify playlists as tagged MP3s.",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",

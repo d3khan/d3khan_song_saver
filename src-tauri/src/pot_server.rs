@@ -43,7 +43,7 @@ fn dev_dir() -> PathBuf {
 fn find_node(app: &AppHandle) -> Option<PathBuf> {
     let triple = target_triple();
     let ext = if cfg!(target_os = "windows") { ".exe" } else { "" };
-    let names = [format!("d3khan-node-{triple}{ext}"), format!("d3khan-node{ext}")];
+    let names = [format!("daver-node-{triple}{ext}"), format!("daver-node{ext}")];
     let mut roots: Vec<PathBuf> = Vec::new();
     if let Some(d) = exe_dir() {
         roots.push(d.clone());
@@ -105,7 +105,7 @@ impl PotServer {
         let node = find_node(app)?;
         let script = find_script(app)?;
 
-        let log_path = std::env::temp_dir().join("d3khan-pot-server.log");
+        let log_path = std::env::temp_dir().join("daver-pot-server.log");
         let cwd = script.parent().and_then(|p| p.parent()).map(|p| p.to_path_buf())
             .unwrap_or_else(dev_dir);
 
@@ -156,7 +156,7 @@ impl PotServer {
 pub fn is_available() -> bool {
     let triple = target_triple();
     let ext = if cfg!(target_os = "windows") { ".exe" } else { "" };
-    dev_dir().join("binaries").join(format!("d3khan-node-{triple}{ext}")).is_file()
+    dev_dir().join("binaries").join(format!("daver-node-{triple}{ext}")).is_file()
         && dev_dir().join("resources").join("pot-server").join("server")
             .join("build").join("main.js").is_file()
 }

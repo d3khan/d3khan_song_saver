@@ -181,7 +181,7 @@ async function resolveSingle(query) {
   container.hidden = false;
   try {
     const isLink = /^(https?:\/\/|spotify:)/i.test(query);
-    const payload = isLink ? query : `d3k:${state.mediaMode}:${query}`;
+    const payload = isLink ? query : `daver:${state.mediaMode}:${query}`;
     const results = await window.__TAURI__.core.invoke("resolve_input", {
       input: payload, mode: state.mediaMode, limit: 20
     });

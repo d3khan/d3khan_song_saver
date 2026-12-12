@@ -68,10 +68,12 @@ pub struct TrackResult {
     pub id: String, pub title: String, pub artist: String,
     pub cover_url: Option<String>, pub year: Option<String>,
     pub duration_ms: u64, pub folder_name: Option<String>,
+    pub playlist_cover_url: Option<String>,
 }
 fn to_result(t: TrackMeta) -> TrackResult {
     TrackResult { id: t.id, title: t.title, artist: t.artists.join(", "),
-        cover_url: t.cover_url, year: t.release_date, duration_ms: t.duration_ms, folder_name: t.folder_name }
+        cover_url: t.cover_url, year: t.release_date, duration_ms: t.duration_ms, folder_name: t.folder_name,
+        playlist_cover_url: t.playlist_cover_url }
 }
 #[tauri::command(rename_all = "camelCase")]
 pub async fn resolve_input(app: AppHandle, input: String, media_mode: Option<String>) -> Result<Vec<TrackResult>, String> {
@@ -95,7 +97,7 @@ pub async fn search_youtube(app: AppHandle, query: String, limit: Option<u32>, m
 #[tauri::command(rename_all = "camelCase")]
 pub async fn probe_size(app: AppHandle, url: String, quality: Option<String>) -> Result<serde_json::Value, String> {
     let q = quality.unwrap_or_else(|| "best".to_string());
-    crate::sidecar::call(&app, "searcher", &["--formats", url.as_str(), q.as_str()]).await
+    crate::sidecar::call(&app, "daver-searcher", &["--formats", url.as_str(), q.as_str()]).await
 }
 #[tauri::command(rename_all = "camelCase")]
 pub async fn pick_folder(app: AppHandle) -> Result<Option<String>, String> {
@@ -119,14 +121,14 @@ pub async fn download_track(app: AppHandle, tracks: Vec<TrackResult>, output_dir
     let overwrite = mode.as_deref() == Some("download");
     let media = match media_mode.as_deref().unwrap_or("audio").to_lowercase().as_str() { "video" => "video", _ => "audio", };
     let quality = quality.unwrap_or_else(|| "best".to_string());
-    let metas: Vec<TrackMeta> = tracks.into_iter().map(|t| TrackMeta { id: t.id, title: t.title, artists: t.artist.split(", ").map(|s| s.to_string()).collect(), cover_url: t.cover_url, release_date: t.year, duration_ms: t.duration_ms, folder_name: t.folder_name, ..Default::default() }).collect();
+    let metas: Vec<TrackMeta> = tracks.into_iter().map(|t| TrackMeta { id: t.id, title: t.title, artists: t.artist.split(", ").map(|s| s.to_string()).collect(), cover_url: t.cover_url, release_date: t.year, duration_ms: t.duration_ms, folder_name: t.folder_name, playlist_cover_url: t.playlist_cover_url, ..Default::default() }).collect();
     crate::download::download_batch(&app, metas, &out_path, overwrite, media, &quality).await
 }
 #[tauri::command(rename_all = "camelCase")]
 pub async fn resolve_target(app: AppHandle, query: String, song: String, artist: String, media_mode: Option<String>, duration_s: Option<f64>) -> Result<serde_json::Value, String> {
     let mode = media_mode.unwrap_or_else(|| "audio".to_string());
     let dur = duration_s.map(|d| format!("{}", d)).unwrap_or_default();
-    crate::sidecar::call(&app, "searcher", &["--target", query.as_str(), song.as_str(), artist.as_str(), mode.as_str(), dur.as_str()]).await
+    crate::sidecar::call(&app, "daver-searcher", &["--target", query.as_str(), song.as_str(), artist.as_str(), mode.as_str(), dur.as_str()]).await
 }
 
 #[tauri::command(rename_all = "camelCase")]

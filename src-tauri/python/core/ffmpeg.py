@@ -5,8 +5,8 @@ from .events import warn
 def cache_dir() -> str:
     if platform.system() == "Windows":
         base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-        return os.path.join(base, "d3khan-song-saver", "ffmpeg")
-    return os.path.join(os.path.expanduser("~/.cache"), "d3khan-song-saver")
+        return os.path.join(base, "daver", "ffmpeg")
+    return os.path.join(os.path.expanduser("~/.cache"), "daver")
 
 def prepare(ffmpeg_path: str) -> Optional[str]:
     if not ffmpeg_path or not os.path.exists(ffmpeg_path):

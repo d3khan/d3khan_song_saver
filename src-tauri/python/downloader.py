@@ -11,7 +11,8 @@ from core.events import fail, pp_hook, progress_hook, success, warn
 from providers import resolve_download_target
 
 def download(query, out_base, ffmpeg_path, song="", artist="",
-             media_mode="audio", duration_ms=0, quality="best"):
+             media_mode="audio", duration_ms=0, quality="best",
+             playlist_cover=None, track_cover=None):
     media_mode = (media_mode or "audio").lower()
     is_video = media_mode == "video"
     duration_s = duration_ms / 1000.0 if duration_ms else None
@@ -94,7 +95,8 @@ def download(query, out_base, ffmpeg_path, song="", artist="",
         return fail(e)
 
     try:
-        tagging.finalize(final, info, out_base, ffmpeg_path, song, artist)
+        tagging.finalize(final, info, out_base, ffmpeg_path, song, artist,
+                         playlist_cover=playlist_cover, track_cover=track_cover)
     except Exception as e:
         warn(f"tagging failed: {e}")
 
@@ -111,8 +113,10 @@ def main():
             a[5] if len(a) > 5 else "audio",
             int(a[6]) if len(a) > 6 else 0,
             a[7] if len(a) > 7 else "best",
+            a[8] if len(a) > 8 else None,
+            a[9] if len(a) > 9 else None,
         )
-    print("Usage: downloader <query> <out_base> <ffmpeg> [song] [artist] [mode] [duration_ms] [quality]")
+    print("Usage: downloader <query> <out_base> <ffmpeg> [song] [artist] [mode] [duration_ms] [quality] [playlist_cover] [track_cover]")
 
 if __name__ == "__main__":
     main()
