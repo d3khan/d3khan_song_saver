@@ -75,6 +75,43 @@ struct EntityMeta {
     artists: Option<Vec<ArtistObject>>,
 }
 
+#[derive(Deserialize)]
+struct BatchTracksResponse {
+    tracks: Vec<TrackObject>,
+}
+
+/// Batch-fetch track objects (up to 50 ids per call) — works with Client
+/// Credentials, unlike playlist-items. Returns map of track id -> album cover URL.
+pub async fn cover_map_for_track_ids(ids: &[String]) -> std::collections::HashMap<String, Option<String>> {
+    use std::collections::HashMap;
+    let mut map: HashMap<String, Option<String>> = HashMap::new();
+    if ids.is_empty() {
+        return map;
+    }
+    let token = match fetch_token().await {
+        Ok(t) => t,
+        Err(_) => return map,
+    };
+    for chunk in ids.chunks(50) {
+        let joined = chunk.join(",");
+        let url = format!(
+            "https://api.spotify.com/v1/tracks?ids={}&fields=tracks(id,album(images))",
+            urlencoding::encode(&joined)
+        );
+        if let Ok(resp) = get_json::<BatchTracksResponse>(&url, &token).await {
+            for t in resp.tracks {
+                let cover = t
+                    .album
+                    .as_ref()
+                    .and_then(|a| a.images.first())
+                    .and_then(|i| i.url.clone());
+                map.insert(t.id, cover);
+            }
+        }
+    }
+    map
+}
+
 fn client_id() -> &'static str {
     option_env!("SPOTIFY_CLIENT_ID").unwrap_or("")
 }

@@ -14,8 +14,32 @@ fn map_tracks(arr: &[Value]) -> Vec<TrackMeta> {
         folder_name: t["folder_name"].as_str().map(String::from),
         playlist_url: t["playlist_url"].as_str().map(String::from),
         playlist_cover_url: t["playlist_cover_url"].as_str().map(String::from),
+        preview_url: t["preview_url"].as_str().map(String::from),
         ..Default::default()
     }).collect()
+}
+
+/// Spotify embed playlist track items carry no album art; batch-fill
+/// cover_url from the Web API /v1/tracks (works with Client Credentials).
+async fn enrich_spotify_covers(mapped: &mut Vec<TrackMeta>) {
+    let ids: Vec<String> = mapped.iter().filter_map(|t| {
+        if t.id.contains("open.spotify.com/track/") && t.cover_url.is_none() {
+            t.id.rsplit('/').next().map(String::from)
+        } else {
+            None
+        }
+    }).collect();
+    if ids.is_empty() { return; }
+    let map = crate::spotify_api::cover_map_for_track_ids(&ids).await;
+    for t in mapped.iter_mut() {
+        if t.cover_url.is_none() && t.id.contains("open.spotify.com/track/") {
+            if let Some(tid) = t.id.rsplit('/').next() {
+                if let Some(Some(cover)) = map.get(tid) {
+                    t.cover_url = Some(cover.clone());
+                }
+            }
+        }
+    }
 }
 
 fn extract_spotify_id(url: &str, kind: &str) -> Option<String> {
@@ -52,6 +76,7 @@ pub async fn resolve(app: &AppHandle, input: &str, media_mode: &str) -> Result<V
     }
 
     if mapped.is_empty() { return Err("No tracks found for that input.".into()); }
+    enrich_spotify_covers(&mut mapped).await;
     Ok(mapped)
 }
 

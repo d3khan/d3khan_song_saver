@@ -31,4 +31,5 @@ pub struct TrackMeta {
     pub folder_name: Option<String>,
     pub playlist_url: Option<String>,
     pub playlist_cover_url: Option<String>,
+    pub preview_url: Option<String>,
 }

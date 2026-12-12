@@ -32,6 +32,45 @@ def cmd_playlist(url):
     except Exception as e:
         fail(e)
 
+
+def _preview_url_for(target, mode):
+    """Direct stream URL for a low-quality preview, without downloading."""
+    import yt_dlp
+    opts = {"quiet": True, "no_warnings": True, "skip_download": True,
+            "noplaylist": True, "socket_timeout": 20, "retries": 2, "force_ipv4": True}
+    if mode == "video":
+        opts["format"] = "best[height<=360][ext=mp4]/best[height<=360]/worst[ext=mp4]/worst"
+    else:
+        opts["format"] = "bestaudio[abr<=96]/bestaudio/worst"
+    try:
+        opts.update(youtube.runtime_opts())
+    except Exception:
+        pass
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(target, download=False)
+    if not info:
+        return None, None
+    url = info.get("url")
+    if not url and info.get("requested_formats"):
+        url = info["requested_formats"][-1].get("url")
+    return url, info.get("duration")
+
+
+def cmd_preview(query, song="", artist="", mode="audio", duration_s=None):
+    """Resolve the download target and return direct low-quality stream URLs
+    for both audio and video preview (no download)."""
+    try:
+        target, _ = resolve_download_target(query, song, artist, "audio", duration_s)
+        audio_url, dur = _preview_url_for(target, "audio")
+        video_url, _ = _preview_url_for(target, "video")
+        if not audio_url and not video_url:
+            fail("No preview stream found for that target.")
+            return
+        success(audio_url=audio_url, video_url=video_url, duration_s=dur,
+                target=target)
+    except Exception as e:
+        fail(e)
+
 def _norm_vcodec(c):
     c = (c or "").lower()
     if c.startswith(("avc1", "h264")): return "avc1"
@@ -181,7 +220,7 @@ def _formats_bounded(url, quality="best", seconds=60):
 def main():
     a = sys.argv[1:]
     if not a:
-        print("Usage: searcher --search <query> [limit] [mode] | --resolve <input> [mode] [limit] | --playlist <url> | --formats <url> [quality]")
+        print("Usage: searcher --search <query> [limit] [mode] | --resolve <input> [mode] [limit] | --playlist <url> | --formats <url> [quality] | --preview <query> [song] [artist] [mode] [duration_s]")
         return
     if a[0] == "--resolve":
         try:
@@ -205,6 +244,17 @@ def main():
             success(target=target, is_direct=is_direct)
         except Exception as e:
             fail(e)
+    elif a[0] == "--preview":
+        ds = None
+        try:
+            ds = float(a[5]) if len(a) > 5 and a[5] else None
+        except Exception:
+            ds = None
+        cmd_preview(a[1] if len(a) > 1 else "",
+                    a[2] if len(a) > 2 else "",
+                    a[3] if len(a) > 3 else "",
+                    a[4] if len(a) > 4 else "audio",
+                    ds)
 
 if __name__ == "__main__":
     main()

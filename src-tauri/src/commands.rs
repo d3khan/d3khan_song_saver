@@ -69,11 +69,12 @@ pub struct TrackResult {
     pub cover_url: Option<String>, pub year: Option<String>,
     pub duration_ms: u64, pub folder_name: Option<String>,
     pub playlist_cover_url: Option<String>,
+    pub preview_url: Option<String>,
 }
 fn to_result(t: TrackMeta) -> TrackResult {
     TrackResult { id: t.id, title: t.title, artist: t.artists.join(", "),
         cover_url: t.cover_url, year: t.release_date, duration_ms: t.duration_ms, folder_name: t.folder_name,
-        playlist_cover_url: t.playlist_cover_url }
+        playlist_cover_url: t.playlist_cover_url, preview_url: t.preview_url }
 }
 #[tauri::command(rename_all = "camelCase")]
 pub async fn resolve_input(app: AppHandle, input: String, media_mode: Option<String>) -> Result<Vec<TrackResult>, String> {
@@ -121,8 +122,21 @@ pub async fn download_track(app: AppHandle, tracks: Vec<TrackResult>, output_dir
     let overwrite = mode.as_deref() == Some("download");
     let media = match media_mode.as_deref().unwrap_or("audio").to_lowercase().as_str() { "video" => "video", _ => "audio", };
     let quality = quality.unwrap_or_else(|| "best".to_string());
-    let metas: Vec<TrackMeta> = tracks.into_iter().map(|t| TrackMeta { id: t.id, title: t.title, artists: t.artist.split(", ").map(|s| s.to_string()).collect(), cover_url: t.cover_url, release_date: t.year, duration_ms: t.duration_ms, folder_name: t.folder_name, playlist_cover_url: t.playlist_cover_url, ..Default::default() }).collect();
-    crate::download::download_batch(&app, metas, &out_path, overwrite, media, &quality).await
+    let title = tracks.first().and_then(|t| t.folder_name.clone()).unwrap_or_else(|| tracks.first().map(|t| t.title.clone()).unwrap_or_default());
+    let track_count = tracks.len();
+    let metas: Vec<TrackMeta> = tracks.into_iter().map(|t| TrackMeta { id: t.id, title: t.title, artists: t.artist.split(", ").map(|s| s.to_string()).collect(), cover_url: t.cover_url, release_date: t.year, duration_ms: t.duration_ms, folder_name: t.folder_name, playlist_cover_url: t.playlist_cover_url, preview_url: t.preview_url, ..Default::default() }).collect();
+    let mode_str = if overwrite { "download" } else { "sync" };
+    let media_str = media.to_string();
+    let qual = quality.clone();
+    let folder_str = out_path.to_string_lossy().to_string();
+    let stamp = utc_timestamp();
+    let result = crate::download::download_batch(&app, metas, &out_path, overwrite, media, &quality).await;
+    let status = if result.is_ok() { "done" } else { "error" };
+    append_history(&app, HistoryEntry {
+        title, folder: folder_str, mode: mode_str.to_string(), media_mode: media_str,
+        quality: qual, track_count, status: status.to_string(), timestamp: stamp,
+    });
+    result
 }
 #[tauri::command(rename_all = "camelCase")]
 pub async fn resolve_target(app: AppHandle, query: String, song: String, artist: String, media_mode: Option<String>, duration_s: Option<f64>) -> Result<serde_json::Value, String> {
@@ -136,4 +150,54 @@ pub async fn delete_orphaned_files(files: Vec<String>, state_path: String) -> Re
     for p in &files { let path = std::path::Path::new(p); if path.exists() { let _ = std::fs::remove_file(path); } }
     crate::download::state::remove_files_from_manifest(std::path::Path::new(&state_path), &files);
     Ok(())
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn get_preview(app: AppHandle, query: String, song: String, artist: String, media_mode: Option<String>, duration_s: Option<f64>) -> Result<serde_json::Value, String> {
+    let mode = media_mode.unwrap_or_else(|| "audio".to_string());
+    let dur = duration_s.map(|d| format!("{}", d)).unwrap_or_default();
+    crate::sidecar::call(&app, "daver-searcher", &["--preview", query.as_str(), song.as_str(), artist.as_str(), mode.as_str(), dur.as_str()]).await
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryEntry {
+    pub title: String,
+    pub folder: String,
+    pub mode: String,
+    pub media_mode: String,
+    pub quality: String,
+    pub track_count: usize,
+    pub status: String,
+    pub timestamp: String,
+}
+
+fn history_path(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path().app_config_dir().map(|d| d.join("history.json")).map_err(|e| format!("Cannot resolve config dir: {e}"))
+}
+
+fn read_history(path: &PathBuf) -> Vec<HistoryEntry> {
+    if path.exists() {
+        if let Ok(text) = fs::read_to_string(path) {
+            if let Ok(v) = serde_json::from_str(&text) { return v; }
+        }
+    }
+    Vec::new()
+}
+
+pub fn append_history(app: &AppHandle, entry: HistoryEntry) {
+    let Ok(path) = history_path(app) else { return };
+    let mut all = read_history(&path);
+    all.push(entry);
+    if all.len() > 100 { let excess = all.len() - 100; all.drain(0..excess); }
+    let _ = fs::write(&path, serde_json::to_string_pretty(&all).unwrap_or_default());
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn get_history(app: AppHandle, limit: Option<usize>) -> Result<Vec<HistoryEntry>, String> {
+    let path = history_path(&app)?;
+    let mut all = read_history(&path);
+    all.reverse();
+    let n = limit.unwrap_or(50).min(100);
+    Ok(all.into_iter().take(n).collect())
 }

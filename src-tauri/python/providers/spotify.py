@@ -63,6 +63,14 @@ def _embed_entity(kind, sid):
 
 
 def _cover(ent):
+    # 1. Track's own album cover (primary for playlist track items)
+    album = ent.get("album") or {}
+    imgs = album.get("images") or []
+    if isinstance(imgs, list) and imgs:
+        best = max(imgs, key=lambda s: (s.get("width") or s.get("maxWidth") or 0))
+        if best.get("url"):
+            return best["url"]
+    # 2. Entity visual identity (single tracks / album entities)
     vi = ent.get("visualIdentity") or {}
     for key in ("avatarImage", "image"):
         node = vi.get(key)
@@ -71,6 +79,7 @@ def _cover(ent):
             best = max(sources, key=lambda s: (s.get("maxWidth") or s.get("width") or 0))
             if best.get("url"):
                 return best["url"]
+    # 3. Cover art sources (fallback)
     for s in (ent.get("coverArt") or {}).get("sources") or []:
         if s.get("url"):
             return s["url"]
@@ -82,6 +91,11 @@ def _artists_of(item):
     if sub:
         return [a.strip() for a in sub.split(",") if a.strip()]
     return [a.get("name") for a in (item.get("artists") or []) if a.get("name")]
+
+
+def _preview_url(item):
+    ap = item.get("audioPreview") or {}
+    return ap.get("url") if isinstance(ap, dict) else None
 
 
 def _to_track(item, i, folder, page_url, cover_fallback, collection_cover=None):
@@ -100,6 +114,7 @@ def _to_track(item, i, folder, page_url, cover_fallback, collection_cover=None):
         album=(item.get("album") or {}).get("name") if isinstance(item.get("album"), dict) else None,
         source_kind="spotify",
         playlist_cover_url=collection_cover if folder else None,
+        preview_url=_preview_url(item),
     )
 
 
@@ -137,6 +152,9 @@ class SpotifyProvider:
             if not item or item.get("entityType") not in (None, "track"):
                 continue
             out.append(_to_track(item, i, name, page, cover, collection_cover=cover))
+        if kind == "playlist" and len(out) >= 100:
+            warn("Spotify embed caps playlists at 100 tracks — '%s' may be truncated "
+                 "(Web API playlist-items needs user auth, client-credentials gets 403)" % name)
         return out
 
 

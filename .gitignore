@@ -38,6 +38,7 @@ venv/
 
 src-tauri/binaries/
 __pycache__/
+.kilo/
 test/
 test.py
 downloader.spec

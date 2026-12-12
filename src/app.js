@@ -1,748 +1,950 @@
 (function () {
-"use strict";
+  "use strict";
 
-const state = {
-  isTauri: Boolean(window.__TAURI__ && window.__TAURI__.core),
-  folder: null,
-  selectedTracks: [],
-  mode: "download",
-  mediaMode: "audio",
-  isBulkRunning: false,
-  sizeCache: {},
-  probeGen: 0,
-};
+  const YT_RE = /^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be|music\.youtube\.com)\//i;
+  const PLACEHOLDER = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 24 24' fill='none' stroke='%23666' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 18V5l12-2v13'%3E%3C/path%3E%3Ccircle cx='6' cy='18' r='3'%3E%3C/circle%3E%3Ccircle cx='18' cy='16' r='3'%3E%3C/circle%3E%3C/svg%3E";
 
-let syncDeleteCountdown = null;
-let pendingDeletionFiles = [];
-let pendingDeletionStatePath = "";
+  const state = {
+    isTauri: Boolean(window.__TAURI__ && window.__TAURI__.core),
+    folder: null,
+    view: "single",
+    selectedTracks: [],
+    mode: "sync",
+    mediaMode: "audio",
+    sizeCache: {},
+    probeGen: 0,
+    preview: { track: null, data: null, mode: "audio", el: null },
+  };
 
-const $ = (id) => document.getElementById(id);
+  let syncDeleteCountdown = null;
+  let pendingDeletionFiles = [];
+  let pendingDeletionStatePath = "";
 
-function addLog(message, type = "info") {
-  const list = $("log-lines");
-  const empty = $("log-empty");
-  if (empty) empty.hidden = true;
-  if (!list) return;
-  const time = new Date().toLocaleTimeString([], { hour12: false });
-  const line = document.createElement("div");
-  line.className = `log-line log-${type}`;
-  let icon = "i";
-  if (type === "error") icon = "×";
-  if (type === "success") icon = "✓";
-  if (type === "warn") icon = "!";
-  line.innerHTML = `${time} ${icon} ${message}`;
-  list.appendChild(line);
-  const body = $("log-body");
-  if (body) body.scrollTop = body.scrollHeight;
-}
+  const $ = (id) => document.getElementById(id);
+  const invoke = (cmd, args) => window.__TAURI__?.core?.invoke(cmd, args || {});
 
-if (window.__TAURI__ && window.__TAURI__.event) {
-  window.__TAURI__.event.listen("download-progress", (event) => {
-    const { percent, status } = event.payload;
+  function fmtMs(ms) {
+    if (!ms) return "";
+    const m = Math.floor(ms / 60000);
+    const s = Math.floor((ms % 60000) / 1000);
+    return `${m}:${String(s).padStart(2, "0")}`;
+  }
+  function fmtS(s) {
+    if (!s) return "";
+    const m = Math.floor(s / 60);
+    const sec = Math.floor(s % 60);
+    return `${m}:${String(sec).padStart(2, "0")}`;
+  }
+  function sizeStr(bytes, est) {
+    if (!bytes) return "size unknown";
+    const mb = (bytes / 1048576).toFixed(1) + " MB";
+    return est ? "≈ " + mb : mb;
+  }
+
+  function addLog(message, type = "info") {
+    const list = $("log-lines");
+    const empty = $("log-empty");
+    if (empty) empty.hidden = true;
+    if (!list) return;
+    const time = new Date().toLocaleTimeString([], { hour12: false });
+    const line = document.createElement("div");
+    line.className = `log-line log-${type}`;
+    const icons = { error: "×", success: "✓", warn: "!", info: "i" };
+    line.textContent = `${time} ${icons[type] || "i"} ${message}`;
+    list.appendChild(line);
+    const body = $("log-body");
+    if (body) body.scrollTop = body.scrollHeight;
+  }
+
+  function showToast(message) {
+    const region = $("toast-region");
+    if (!region) return;
+    const t = document.createElement("div");
+    t.textContent = message;
+    t.style.cssText = "background:var(--surface-elevated);border:1px solid var(--border-strong);color:var(--text);padding:8px 14px;border-radius:10px;box-shadow:var(--shadow-2);font-size:12.5px;";
+    region.appendChild(t);
+    setTimeout(() => {
+      t.style.opacity = "0";
+      t.style.transition = "opacity 300ms";
+      setTimeout(() => t.remove(), 320);
+    }, 2600);
+  }
+
+  function setStatus(status, text) {
+    const pill = $("status-pill");
+    const txt = $("status-text");
+    if (pill) pill.dataset.status = status;
+    if (txt) txt.textContent = text;
+  }
+
+  function setRunning(on) {
+    document.documentElement.classList.toggle("is-running", on);
+    $("brand-eq")?.classList.toggle("is-live", on);
+  }
+
+  function applyTheme(theme) {
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem("daver-theme", theme); } catch (e) {}
+    const label = $("theme-toggle-label");
+    if (label) label.textContent = theme === "light" ? "Dark" : "Light";
+  }
+
+  function initTheme() {
+    let theme = null;
+    try { theme = localStorage.getItem("daver-theme"); } catch (e) {}
+    if (theme !== "light" && theme !== "dark") {
+      theme = (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) ? "light" : "dark";
+    }
+    applyTheme(theme);
+  }
+
+  function setActivityOpen(open) {
+    const bar = $("activity-bar");
+    if (!bar) return;
+    bar.classList.toggle("is-collapsed", !open);
+    const body = $("activity-body");
+    if (body) body.hidden = !open;
+    const t = $("activity-toggle");
+    if (t) t.setAttribute("aria-expanded", String(open));
+  }
+
+  function updateProgressUI(percent, status) {
     const barFill = $("bar-fill");
-    if (barFill) { barFill.style.width = `${percent}%`; barFill.classList.remove("is-indeterminate"); }
-    const progressTitle = $("progress-title");
-    if (progressTitle) progressTitle.textContent = status;
-    if (status.includes("Waiting") || status.includes("Starting")) addLog(status, "info");
-    if (status.includes("Retrying")) addLog(status, "warn");
-    if (status.includes("Skipped") || status.includes("Tagging")) addLog(status, "info");
-    if (status.includes("Finished") || status.includes("All done")) addLog(status, "success");
-  });
+    const miniFill = $("activity-mini-fill");
+    const phase = $("phase-chip");
+    const counts = $("progress-counts");
+    const title = $("progress-title");
+    const summary = $("activity-summary");
+    if (barFill) barFill.style.width = percent + "%";
+    if (miniFill) miniFill.style.width = percent + "%";
+    if (phase) phase.textContent = status;
+    if (counts) counts.textContent = (percent || 0) + "%";
+    if (title) title.textContent = status;
+    if (summary) summary.textContent = status;
+  }
 
-  window.__TAURI__.event.listen("download-bytes", (event) => {
-    const p = event.payload || {};
-    const mb = (n) => ((Number(n) || 0) / 1048576).toFixed(1);
-    const el = document.getElementById("progress-title");
-    if (el) el.textContent = `${p.title || "Downloading"} — ${mb(p.downloaded)} / ${mb(p.total)} MB (${p.percent || 0}%)`;
-  });
-
-  window.__TAURI__.event.listen("download-error", (event) => addLog(event.payload.error, "error"));
-  window.__TAURI__.event.listen("download-log", (event) => addLog(event.payload.message, "warn"));
-
-  window.__TAURI__.event.listen("batch-paused", (event) => {
-    const message = (event.payload && event.payload.message) || "YouTube is asking for verification.";
-    const modal = document.getElementById("batch-pause-modal");
-    const msgEl = document.getElementById("batch-pause-msg");
-    if (msgEl) msgEl.textContent = message;
-    if (modal) modal.style.display = "flex";
-    addLog("⏸ Batch paused: " + message, "warn");
-  });
-
-  window.__TAURI__.event.listen("sync-deletion-prompt", (event) => {
-    const { files, timeout_ms, state_path } = event.payload;
-    pendingDeletionFiles = files;
-    pendingDeletionStatePath = state_path;
-    const modal = document.getElementById("sync-delete-modal");
-    const msgEl = document.getElementById("sync-delete-msg");
-    const timerEl = document.getElementById("sync-delete-timer");
-    if (msgEl) msgEl.textContent = `${files.length} track(s) are no longer in the playlist. Delete them from your device?`;
-    if (modal) modal.style.display = "flex";
-    let seconds = Math.floor(timeout_ms / 1000);
-    if (timerEl) timerEl.textContent = seconds;
-    if (syncDeleteCountdown) clearInterval(syncDeleteCountdown);
-    syncDeleteCountdown = setInterval(() => {
-      seconds--;
-      if (timerEl) timerEl.textContent = seconds;
-      if (seconds <= 0) {
-        clearInterval(syncDeleteCountdown);
-        closeSyncDeleteModal();
-        addLog("Sync: Kept old files (auto-dismissed).", "info");
+  if (window.__TAURI__ && window.__TAURI__.event) {
+    window.__TAURI__.event.listen("download-progress", (event) => {
+      const { percent, status } = event.payload || {};
+      updateProgressUI(percent || 0, status || "Working…");
+      const bar = $("progress-bar");
+      if (bar) bar.classList.remove("is-empty");
+      if (status) {
+        const s = status.toLowerCase();
+        if (s.includes("wait") || s.includes("start")) addLog(status, "info");
+        else if (s.includes("retry")) addLog(status, "warn");
+        else if (s.includes("skip") || s.includes("tag")) addLog(status, "info");
+        else if (s.includes("finish") || s.includes("done")) addLog(status, "success");
       }
-    }, 1000);
-  });
-}
-
-function updateFolderUi(path) {
-  const placeholder = $("folder-placeholder");
-  const value = $("folder-value");
-  if (placeholder && value) {
-    placeholder.hidden = true;
-    value.textContent = path;
-    value.hidden = false;
-  }
-}
-
-async function loadSettings() {
-  if (!state.isTauri) return;
-  try {
-    const s = await window.__TAURI__.core.invoke("get_settings");
-    if (s.outputDir) { state.folder = s.outputDir; updateFolderUi(s.outputDir); }
-    if (s.mediaMode === "video") setMediaMode("video"); else setMediaMode("audio");
-    if (typeof s.overwrite === "boolean") state.mode = s.overwrite ? "download" : "sync";
-    const savedRadio = $(s.overwrite ? "mode-download" : "mode-sync");
-    if (savedRadio) savedRadio.checked = true;
-  } catch (e) {
-    addLog("Could not load settings: " + e, "warn");
-  }
-}
-
-async function persistSettings() {
-  if (!state.isTauri) return;
-  try {
-    await window.__TAURI__.core.invoke("save_settings", {
-      settings: {
-        source: "none",
-        outputDir: state.folder || null,
-        mediaMode: state.mediaMode,
-        quality: (document.getElementById("quality-select")?.value || ""),
-        overwrite: state.mode === "download"
-      },
-    });
-  } catch (e) { console.warn("save_settings failed", e); }
-}
-
-async function browseFolder() {
-  if (!state.isTauri) return alert("Folder picker works only in the Tauri app.");
-  try {
-    const path = await window.__TAURI__.core.invoke("pick_folder");
-    if (path) { state.folder = path; updateFolderUi(path); checkReady(); persistSettings(); }
-  } catch (e) { addLog("Could not open folder picker: " + e, "error"); }
-}
-
-function isBulkMode() { return !$("panel-bulk").hidden; }
-
-function setupTabs() {
-  const tabSingle = $("tab-single");
-  const tabBulk = $("tab-bulk");
-  const panelSingle = $("panel-single");
-  const panelBulk = $("panel-bulk");
-  const syncCard = $("mode-sync-card");
-  if (!tabSingle || !tabBulk) return;
-
-  tabSingle.addEventListener("click", () => {
-    tabSingle.classList.add("is-active");
-    tabBulk.classList.remove("is-active");
-    panelSingle.hidden = false;
-    panelBulk.hidden = true;
-    if (syncCard) syncCard.style.display = "";
-  });
-
-  tabBulk.addEventListener("click", () => {
-    tabBulk.classList.add("is-active");
-    tabSingle.classList.remove("is-active");
-    panelBulk.hidden = false;
-    panelSingle.hidden = true;
-    if (syncCard) syncCard.style.display = "none";
-    const dl = $("mode-download");
-    if (dl) dl.checked = true;
-    state.sizeCache = {};
-      // FIX: Force quality dropdown to show in Bulk Mode
-      const qualityField = document.getElementById("quality-select")?.parentElement;
-      if (qualityField) qualityField.style.display = "";
-    setMode();
-  });
-}
-
-async function resolveSingle(query) {
-  const container = $("search-results");
-  if (!container) return [];
-
-  container.innerHTML = `<div style="padding: 16px;">Searching...</div>`;
-  container.hidden = false;
-  try {
-    const isLink = /^(https?:\/\/|spotify:)/i.test(query);
-    const payload = isLink ? query : `daver:${state.mediaMode}:${query}`;
-    const results = await window.__TAURI__.core.invoke("resolve_input", {
-      input: payload, mode: state.mediaMode, limit: 20
     });
 
-    if (!results || results.length === 0) {
-      container.innerHTML = `<div style="padding: 16px;">No results found.</div>`;
-      addLog("No results found.", "warn");
+    window.__TAURI__.event.listen("download-bytes", (event) => {
+      const p = event.payload || {};
+      const mb = (n) => ((Number(n) || 0) / 1048576).toFixed(1);
+      const el = $("progress-title");
+      if (el) el.textContent = `${p.title || "Downloading"} — ${mb(p.downloaded)} / ${mb(p.total)} MB (${p.percent || 0}%)`;
+    });
+
+    window.__TAURI__.event.listen("download-error", (event) => addLog(event.payload?.error || "Unknown error", "error"));
+    window.__TAURI__.event.listen("download-log", (event) => addLog(event.payload?.message || "", "warn"));
+
+    window.__TAURI__.event.listen("batch-paused", (event) => {
+      const message = (event.payload && event.payload.message) || "YouTube is asking for verification.";
+      const modal = $("batch-pause-modal");
+      const msgEl = $("batch-pause-msg");
+      if (msgEl) msgEl.textContent = message;
+      if (modal) modal.style.display = "flex";
+      addLog("⏸ Batch paused: " + message, "warn");
+    });
+
+    window.__TAURI__.event.listen("sync-deletion-prompt", (event) => {
+      const { files, timeout_ms, state_path } = event.payload || {};
+      pendingDeletionFiles = files || [];
+      pendingDeletionStatePath = state_path || "";
+      const modal = $("sync-delete-modal");
+      const msgEl = $("sync-delete-msg");
+      const timerEl = $("sync-delete-timer");
+      if (msgEl) msgEl.textContent = `${pendingDeletionFiles.length} track(s) are no longer in the playlist. Delete them from your device?`;
+      if (modal) modal.style.display = "flex";
+      let seconds = Math.floor((timeout_ms || 10000) / 1000);
+      if (timerEl) timerEl.textContent = seconds;
+      if (syncDeleteCountdown) clearInterval(syncDeleteCountdown);
+      syncDeleteCountdown = setInterval(() => {
+        seconds--;
+        if (timerEl) timerEl.textContent = seconds;
+        if (seconds <= 0) {
+          clearInterval(syncDeleteCountdown);
+          closeSyncDeleteModal();
+          addLog("Sync: Kept old files (auto-dismissed).", "info");
+        }
+      }, 1000);
+    });
+  }
+
+  function updateFolderUi(path) {
+    const placeholder = $("folder-placeholder");
+    const value = $("folder-value");
+    if (placeholder && value) {
+      placeholder.hidden = true;
+      value.textContent = path;
+      value.hidden = false;
+    }
+  }
+
+  async function loadSettings() {
+    if (!state.isTauri) return;
+    try {
+      const s = await invoke("get_settings");
+      if (s.outputDir) { state.folder = s.outputDir; updateFolderUi(s.outputDir); }
+      if (s.mediaMode === "video") setMediaMode("video"); else setMediaMode("audio");
+      if (typeof s.overwrite === "boolean") state.mode = s.overwrite ? "download" : "sync";
+      const savedRadio = $(s.overwrite ? "mode-download" : "mode-sync");
+      if (savedRadio) savedRadio.checked = true;
+    } catch (e) {
+      addLog("Could not load settings: " + e, "warn");
+    }
+  }
+
+  async function persistSettings() {
+    if (!state.isTauri) return;
+    try {
+      await invoke("save_settings", {
+        settings: {
+          source: "none",
+          outputDir: state.folder || null,
+          mediaMode: state.mediaMode,
+          quality: ($("quality-select")?.value || ""),
+          overwrite: state.mode === "download"
+        },
+      });
+    } catch (e) { console.warn("save_settings failed", e); }
+  }
+
+  async function browseFolder() {
+    if (!state.isTauri) return alert("Folder picker works only in the Tauri app.");
+    try {
+      const path = await invoke("pick_folder");
+      if (path) { state.folder = path; updateFolderUi(path); checkReady(); persistSettings(); }
+    } catch (e) { addLog("Could not open folder picker: " + e, "error"); }
+  }
+
+  function setView(view) {
+    state.view = view;
+    document.querySelectorAll(".mode-btn[data-view]").forEach(b => {
+      const active = b.dataset.view === view;
+      b.classList.toggle("is-active", active);
+      b.setAttribute("aria-selected", String(active));
+    });
+    ["single", "bulk", "history"].forEach(v => {
+      const el = $("view-" + v);
+      if (el) { el.classList.toggle("is-active", v === view); el.hidden = v !== view; }
+    });
+    const syncCard = $("mode-sync-card");
+    if (view === "bulk") {
+      if (syncCard) syncCard.style.display = "none";
+      const dl = $("mode-download"); if (dl) dl.checked = true;
+      state.mode = "download";
+      state.sizeCache = {};
+      setMode();
+      $("bulk-note").textContent = "⚠ Sync is not supported in bulk link mode — bulk always downloads.";
+    } else {
+      if (syncCard) syncCard.style.display = "";
+      setMode();
+    }
+    if (view === "history") loadHistory();
+    updatePreviewBtn();
+  }
+
+  function setMode() {
+    const isSync = $("mode-sync")?.checked;
+    state.mode = isSync ? "sync" : "download";
+    const downloadCard = $("mode-download")?.closest(".mode-card");
+    const syncCardEl = $("mode-sync-card");
+    if (downloadCard) downloadCard.classList.toggle("is-selected", !isSync);
+    if (syncCardEl) syncCardEl.classList.toggle("is-selected", !!isSync);
+    const textEl = $("what-happens-text");
+    const startBtn = $("start-btn");
+    if (textEl) textEl.textContent = isSync ? "Compares local files, skips existing tracks, downloads new ones." : "Overwrites existing files and downloads every selected track.";
+    if (startBtn) startBtn.textContent = isSync ? "Start sync" : "Start download";
+    checkReady();
+    persistSettings();
+  }
+
+  function setMediaMode(mode) {
+    state.mediaMode = mode === "video" ? "video" : "audio";
+    document.querySelectorAll("[data-media-mode]").forEach(btn => {
+      btn.classList.toggle("is-active", btn.dataset.mediaMode === state.mediaMode);
+    });
+    const qualityLabel = $("quality-label");
+    if (qualityLabel) qualityLabel.textContent = state.mediaMode === "video" ? "Video quality" : "Audio quality";
+    if (state.selectedTracks.length > 0) {
+      if (state.selectedTracks.length > 1) populateBulkDropdown(state.selectedTracks);
+      else populateQualityDropdown(state.selectedTracks[0]);
+    }
+    persistSettings();
+    const q = $("url-input");
+    if (q && q.value.trim() && !/^(https?:\/\/|spotify:)/i.test(q.value.trim()) && !$("search-results").hidden) {
+      triggerSearch();
+    }
+  }
+
+  function checkReady() {
+    const startBtn = $("start-btn");
+    const sel = $("quality-select");
+    if (!startBtn) return;
+    const hasQuality = sel.value && sel.value !== "";
+    startBtn.disabled = !(state.folder && state.selectedTracks.length > 0 && hasQuality);
+    updatePreviewBtn();
+    updateStats();
+  }
+
+  function updatePreviewBtn() {
+    const btn = $("preview-btn");
+    if (btn) btn.hidden = !(state.view === "single" && state.selectedTracks.length === 1);
+  }
+
+  function updateStats() {
+    $("stat-tracks").textContent = String(state.selectedTracks.length);
+    updateTotal();
+  }
+
+  function ensureTotalEl() {
+    let el = $("quality-total");
+    if (el) return el;
+    const sel = $("quality-select");
+    if (!sel || !sel.parentElement) return null;
+    el = document.createElement("p");
+    el.id = "quality-total";
+    el.className = "field-note";
+    sel.parentElement.appendChild(el);
+    return el;
+  }
+
+  function setTotalText(t) {
+    const el = ensureTotalEl();
+    if (el) { el.hidden = false; el.textContent = t; }
+  }
+
+  function pickRow(rows, mode, value) {
+    const list = (rows || []).filter(q => mode === "audio" ? q.type === "audio" : q.type === "video");
+    if (!list.length) return null;
+    const n = parseInt(value, 10);
+    if (!isNaN(n)) {
+      const key = mode === "audio" ? "abr" : "height";
+      const exact = list.find(q => q[key] === n);
+      if (exact) return exact;
+      const lower = list.filter(q => q[key] <= n).sort((a, b) => b[key] - a[key])[0];
+      if (lower) return lower;
+    }
+    return list.slice().sort((a, b) => mode === "audio" ? b.abr - a.abr : b.height - a.height)[0];
+  }
+
+  function updateTotal() {
+    const el = ensureTotalEl();
+    if (!el) { $("stat-size").textContent = "—"; return; }
+    const tracks = state.selectedTracks || [];
+    if (!tracks.length) { el.textContent = ""; el.hidden = true; $("stat-size").textContent = "—"; return; }
+    el.hidden = false;
+    const sel = $("quality-select");
+    const val = sel ? sel.value : "";
+    const mode = state.mediaMode;
+    let bytes = 0, unknown = 0, est = false;
+    tracks.forEach(t => {
+      const all = state.sizeCache[t.id] || [];
+      const rows = all.filter(q => mode === "audio"
+        ? (q.type === "audio" || (!q.height && (q.vcodec === "none" || !q.vcodec)))
+        : (q.type === "video" || q.height > 0));
+      const row = pickRow(rows, mode, val);
+      if (!row || !row.size_bytes) { unknown++; return; }
+      bytes += Number(row.size_bytes) || 0;
+      if (row.size_kind === "estimate") est = true;
+    });
+    const mb = (bytes / 1048576).toFixed(1);
+    const label = mode === "video" ? (val ? val + "p" : "best") : (val ? val + " kbps" : "best");
+    let txt = tracks.length + " track" + (tracks.length > 1 ? "s" : "") + " · " +
+      (est ? "≈ " : "") + mb + " MB total at " + label;
+    if (unknown && tracks.length > 1) txt += " · " + unknown + " unpriced";
+    el.textContent = txt;
+    $("stat-size").textContent = bytes ? (est ? "≈ " : "") + mb + " MB" : "—";
+  }
+
+  async function probeAll(tracks) {
+    const gen = ++state.probeGen;
+    const list = (tracks || []).filter(t => t && t.id);
+    for (let i = 0; i < list.length; i++) {
+      if (gen !== state.probeGen) return;
+      const t = list[i];
+      let probeUrl = t.id;
+      if (!YT_RE.test(t.id)) {
+        try {
+          const tr = await invoke("resolve_target", {
+            query: t.id, song: t.title || "", artist: t.artist || "",
+            mediaMode: state.mediaMode, durationS: (t.durationMs || 0) / 1000
+          });
+          if (tr && tr.target && YT_RE.test(tr.target)) probeUrl = tr.target;
+          else { addLog("No YouTube target for " + (t.title || t.id) + " — size unknown", "warn"); state.sizeCache[t.id] = []; continue; }
+        } catch (e) { addLog("Target resolve failed for " + (t.title || t.id), "warn"); state.sizeCache[t.id] = []; continue; }
+      }
+      if (state.sizeCache[t.id]) continue;
+      setTotalText("Pricing " + (i + 1) + " / " + list.length + "…");
+      try {
+        const r = await invoke("probe_size", { url: probeUrl, quality: "best" });
+        state.sizeCache[t.id] = (r && r.qualities) || [];
+      } catch (e) {
+        state.sizeCache[t.id] = [];
+        addLog("Size probe failed for " + (t.title || t.id), "warn");
+      }
+    }
+    if (gen === state.probeGen) updateTotal();
+  }
+
+  async function resolveSingle(query) {
+    const container = $("search-results");
+    if (!container) return [];
+    container.hidden = false;
+    container.innerHTML = '<div class="results-empty">Searching…</div>';
+    try {
+      const isLink = /^(https?:\/\/|spotify:)/i.test(query);
+      const payload = isLink ? query : `daver:${state.mediaMode}:${query}`;
+      const results = await invoke("resolve_input", { input: payload, mediaMode: state.mediaMode });
+
+      if (!results || results.length === 0) {
+        container.innerHTML = '<div class="results-empty">No results found.</div>';
+        addLog("No results found.", "warn");
+        return [];
+      }
+      addLog(`Found ${results.length} matches.`, "success");
+      renderResults(results, container, { preview: true });
+      if (results.length > 0) {
+        const isPlaylistSet = results.some(r => Boolean(r.folderName));
+        if (isPlaylistSet || results.length > 1) {
+          state.selectedTracks = results;
+          checkReady();
+          populateBulkDropdown(results);
+        } else {
+          state.selectedTracks = results;
+          checkReady();
+        }
+      }
+      return results;
+    } catch (e) {
+      container.innerHTML = `<div class="results-empty">Search error: ${e}</div>`;
+      addLog(`Search error: ${e}`, "error");
       return [];
     }
-    addLog(`Found ${results.length} matches.`, "success");
-    renderResults(results);
-    if (results.length > 0) {
-      if (results.length > 1) { populateBulkDropdown(results); } else { populateQualityDropdown(results[0]); }
-    }
-    return results;
-  } catch (e) {
-    container.innerHTML = `<div style="padding: 16px;">Search error: ${e}</div>`;
-    addLog(`Search error: ${e}`, "error");
-    return [];
   }
-}
 
-async function resolveBulk() {
-  const textarea = $("urls-input");
-  const container = $("search-results");
-  if (!textarea || !container) return [];
-  const links = Array.from(new Set(
-    textarea.value.split("\n").map((l) => l.trim()).filter(Boolean)
-  ));
-  if (!links.length) return [];
-  container.hidden = false;
-  addLog("Resolving " + links.length + " link(s)...", "info");
-  const all = [];
-  const seen = new Set();
-  let failed = 0;
-  for (let i = 0; i < links.length; i++) {
-    container.innerHTML = `<div style="padding:16px;">Resolving ${i + 1} / ${links.length}…</div>`;
+  async function resolveBulk() {
+    const textarea = $("urls-input");
+    const container = $("bulk-results");
+    if (!textarea || !container) return [];
+    const links = Array.from(new Set(
+      textarea.value.split("\n").map(l => l.trim()).filter(Boolean)
+    ));
+    if (!links.length) return [];
+    container.hidden = false;
+    container.innerHTML = '<div class="results-empty">Resolving ' + links.length + ' link(s)…</div>';
+    addLog("Resolving " + links.length + " link(s)...", "info");
     try {
-      const r = await window.__TAURI__.core.invoke("resolve_input", {
-        input: links[i], mode: state.mediaMode, limit: 20
+      const all = await invoke("resolve_bulk_input", { inputs: links, mediaMode: state.mediaMode });
+      if (!all || !all.length) {
+        container.innerHTML = '<div class="results-empty">No results found for any link.</div>';
+        return [];
+      }
+      const seen = new Set();
+      const deduped = all.filter(t => t && t.id && !seen.has(t.id) && seen.add(t.id));
+      addLog("Resolved " + deduped.length + " track(s) from " + links.length + " link(s).", "success");
+      state.selectedTracks = deduped;
+      renderResults(deduped, container, { bulk: true });
+      checkReady();
+      if (deduped.length > 0) await populateBulkDropdown(deduped);
+      return deduped;
+    } catch (e) {
+      container.innerHTML = `<div class="results-empty">Bulk resolve error: ${e}</div>`;
+      addLog("Bulk resolve failed: " + e, "error");
+      return [];
+    }
+  }
+
+  function selectTracks(tracks, clickedCard, container) {
+    Array.from(container.children).forEach(c => {
+      if (c.classList && c.classList.contains("result-card")) c.classList.remove("is-selected");
+    });
+    if (clickedCard && clickedCard.classList) clickedCard.classList.add("is-selected");
+    state.selectedTracks = tracks;
+    const input = $("url-input");
+    if (input && tracks.length === 1) input.value = `${tracks[0].title} - ${tracks[0].artist}`;
+    addLog(`Selected: ${tracks.length} track${tracks.length > 1 ? "s" : ""}`, "success");
+    if (tracks.length > 1) populateBulkDropdown(tracks);
+    else populateQualityDropdown(tracks[0]);
+    checkReady();
+  }
+
+  function renderResults(results, container, opts = {}) {
+    container.innerHTML = "";
+    if (!results.length) {
+      container.innerHTML = '<div class="results-empty">No results found.</div>';
+      container.hidden = false;
+      return;
+    }
+    const grid = document.createElement("div");
+    grid.className = "results-grid";
+    const isPlaylistSet = results.some(r => Boolean(r.folderName));
+    const showPreview = opts.preview && state.view === "single";
+    results.forEach(track => {
+      const card = document.createElement("div");
+      card.className = "result-card";
+      const img = document.createElement("img");
+      img.className = "result-cover";
+      img.src = track.coverUrl || PLACEHOLDER;
+      img.alt = "";
+      const info = document.createElement("div");
+      info.className = "result-info";
+      const title = document.createElement("div");
+      title.className = "result-title";
+      title.textContent = track.title || "—";
+      const meta = document.createElement("div");
+      meta.className = "result-meta";
+      const parts = [track.artist, track.year, fmtMs(track.durationMs)].filter(Boolean);
+      meta.textContent = parts.join(" • ");
+      info.appendChild(title);
+      info.appendChild(meta);
+      card.appendChild(img);
+      card.appendChild(info);
+      if (showPreview && track.previewUrl) {
+        const btn = document.createElement("button");
+        btn.className = "result-preview-btn";
+        btn.type = "button";
+        btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4z"/></svg>';
+        btn.addEventListener("click", (e) => { e.stopPropagation(); openPreview(track); });
+        card.appendChild(btn);
+      }
+      card.addEventListener("click", () => {
+        if (opts.bulk || isPlaylistSet) selectTracks(results, card, container);
+        else selectTracks([track], card, container);
       });
-      if (Array.isArray(r) && r.length) {
-        let added = 0;
-        r.forEach((t) => {
-          if (t && t.id && !seen.has(t.id)) { seen.add(t.id); all.push(t); added++; }
+      grid.appendChild(card);
+    });
+    container.appendChild(grid);
+    container.hidden = false;
+  }
+
+  async function populateQualityDropdown(track) {
+    const sel = $("quality-select");
+    if (!sel) return;
+    const box = sel.parentElement;
+    if (!track || !track.id) { if (box) box.style.display = "none"; return; }
+    if (box) box.style.display = "";
+    const gen = ++state.probeGen;
+    const mode = state.mediaMode;
+    const label = mode === "video" ? "video" : "audio";
+    sel.innerHTML = '<option value="">Checking sizes…</option>';
+    sel.disabled = true;
+    const finish = (html) => {
+      if (gen !== state.probeGen) return;
+      sel.innerHTML = html;
+      sel.disabled = false;
+      sel.addEventListener("change", checkReady);
+      if (typeof updateTotal === "function") { sel.addEventListener("change", updateTotal); updateTotal(); }
+      checkReady();
+    };
+    const fallback = (why) => {
+      finish('<option value="best">Best available ' + label + ' · size unknown</option>');
+    };
+    let probeUrl = track.id;
+    if (!YT_RE.test(track.id)) {
+      try {
+        const tr = await invoke("resolve_target", {
+          query: track.id, song: track.title || "", artist: track.artist || "",
+          mediaMode: state.mediaMode, durationS: (track.durationMs || 0) / 1000
         });
-        const metaName = r[0].folderName || r[0].folder_name || r[0].album || r[0].playlistTitle || r[0].title || "Unknown";
-        const countMsg = r.length === 1 ? `Song: ${metaName}` : `Playlist/Album: ${metaName} (${added} tracks)`;
-        addLog(`Link ${i + 1}: ${countMsg}`, "success");
-      } else { failed++; addLog("Link " + (i + 1) + " returned nothing: " + links[i], "warn"); }
-    } catch (e) { failed++; addLog("Link " + (i + 1) + " failed: " + e, "error"); }
-  }
-  if (!all.length) {
-    container.innerHTML = `<div style="padding:16px;">No results found for any link.</div>`;
-    return [];
-  }
-  addLog("Resolved " + all.length + " track(s) from " + (links.length - failed) + " / " + links.length + " link(s).", "success");
-  renderResults(all);
-  state.selectedTracks = all;
-  checkReady();
-  if (typeof populateBulkDropdown === "function") { await populateBulkDropdown(all); }
-  else if (all[0]) { populateQualityDropdown(all[0]); }
-  return all;
-}
-
-function ensureTotalEl() {
-  let el = document.getElementById("quality-total");
-  if (el) return el;
-  const sel = document.getElementById("quality-select");
-  if (!sel || !sel.parentElement) return null;
-  el = document.createElement("p");
-  el.id = "quality-total";
-  el.className = "field-note";
-  sel.parentElement.appendChild(el);
-  return el;
-}
-
-function setTotalText(t) {
-  const el = ensureTotalEl();
-  if (el) { el.hidden = false; el.textContent = t; }
-}
-
-function pickRow(rows, mode, value) {
-  const list = (rows || []).filter((q) => mode === "audio" ? q.type === "audio" : q.type === "video");
-  if (!list.length) return null;
-  const n = parseInt(value, 10);
-  if (!isNaN(n)) {
-    const key = mode === "audio" ? "abr" : "height";
-    const exact = list.find((q) => q[key] === n);
-    if (exact) return exact;
-    const lower = list.filter((q) => q[key] <= n).sort((a, b) => b[key] - a[key])[0];
-    if (lower) return lower;
-  }
-  return list.slice().sort((a, b) => (mode === "audio" ? (b.abr - a.abr) : (b.height - a.height)))[0];
-}
-
-function updateTotal() {
-  const el = ensureTotalEl();
-  if (!el) return;
-  const tracks = state.selectedTracks || [];
-  if (!tracks.length) { el.textContent = ""; el.hidden = true; return; }
-  el.hidden = false;
-  const sel = document.getElementById("quality-select");
-  const val = sel ? sel.value : "";
-  const mode = state.mediaMode;
-  let bytes = 0, unknown = 0, est = false;
-  tracks.forEach((t) => {
-    const all = state.sizeCache[t.id] || [];
-    // Same filter the dropdown uses, so the total matches the selected option's size.
-    const rows = all.filter((q) => mode === "audio"
+        if (tr && tr.target && YT_RE.test(tr.target)) probeUrl = tr.target;
+        else { fallback("no YouTube target found"); return; }
+      } catch (e) { fallback("target resolve failed: " + e); return; }
+    }
+    const timer = new Promise(res => setTimeout(() => res({ __timeout: true }), 60000));
+    let r;
+    try {
+      r = await Promise.race([
+        invoke("probe_size", { url: probeUrl, quality: "best" }),
+        timer
+      ]);
+    } catch (e) { fallback("failed: " + e); return; }
+    if (gen !== state.probeGen) return;
+    if (r && r.__timeout) { fallback("timed out after 60s"); return; }
+    const qs = (r && r.qualities) || [];
+    const rows = qs.filter(q => mode === "audio"
       ? (q.type === "audio" || (!q.height && (q.vcodec === "none" || !q.vcodec)))
       : (q.type === "video" || q.height > 0));
-    const row = pickRow(rows, mode, val);
-    if (!row || !row.size_bytes) { unknown++; return; }
-    bytes += Number(row.size_bytes) || 0;
-    if (row.size_kind === "estimate") est = true;
-  });
-  const mb = (bytes / 1048576).toFixed(1);
-  const label = mode === "video" ? (val ? val + "p" : "best") : (val ? val + " kbps" : "best");
-  let txt = tracks.length + " track" + (tracks.length > 1 ? "s" : "") + " · " +
-    (est ? "≈ " : "") + mb + " MB total at " + label;
-  if (unknown && tracks.length > 1) txt += " · " + unknown + " unpriced";
-  el.textContent = txt;
-}
-
-async function probeAll(tracks) {
-  const gen = ++state.probeGen;
-  const list = (tracks || []).filter((t) => t && t.id);
-  for (let i = 0; i < list.length; i++) {
-    if (gen !== state.probeGen) return;
-    const t = list[i];
-        const YT = /^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be|music\.youtube\.com)\//i;
-        let probeUrl = t.id;
-        if (!YT.test(t.id)) {
-          try {
-            const tr = await window.__TAURI__.core.invoke("resolve_target", { query: t.id, song: t.title || "", artist: t.artist || "", mediaMode: state.mediaMode, durationS: (t.durationMs || 0) / 1000 });
-            if (tr && tr.target && YT.test(tr.target)) probeUrl = tr.target;
-            else { addLog("No YouTube target for " + (t.title || t.id) + " — size unknown", "warn"); state.sizeCache[t.id] = []; continue; }
-          } catch (e) { addLog("Target resolve failed for " + (t.title || t.id), "warn"); state.sizeCache[t.id] = []; continue; }
-        }
-    if (state.sizeCache[t.id]) continue;
-    setTotalText("Pricing " + (i + 1) + " / " + list.length + "…");
-    try {
-      const r = await window.__TAURI__.core.invoke("probe_size", { url: probeUrl, quality: "best" });
-      state.sizeCache[t.id] = (r && r.qualities) || [];
-    } catch (e) {
-      state.sizeCache[t.id] = [];
-      addLog("Size probe failed for " + (t.title || t.id), "warn");
-    }
-  }
-  if (gen === state.probeGen) updateTotal();
-}
-
-function setupBulkFind() {
-  const actions = document.querySelector(".actions");
-  if (!actions || document.getElementById("bulk-find-btn")) return;
-  const startBtn = document.getElementById("start-btn");
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.id = "bulk-find-btn";
-  btn.className = "btn secondary";
-  btn.textContent = "Find links";
-  btn.title = "Resolve every link, price all tracks, and show totals per quality";
-  if (startBtn) actions.insertBefore(btn, startBtn); else actions.appendChild(btn);
-  btn.addEventListener("click", () => { if (isBulkMode()) triggerSearch(); });
-  const sync = () => { btn.hidden = !isBulkMode(); };
-  document.getElementById("tab-single")?.addEventListener("click", sync);
-  document.getElementById("tab-bulk")?.addEventListener("click", sync);
-  document.addEventListener("click", () => setTimeout(sync, 0), true);
-  sync();
-}
-
-async function triggerSearch() {
-  if (!state.isTauri) return alert("Search requires the Tauri app.");
-  state.selectedTracks = [];
-  checkReady();
-  if (isBulkMode()) { await resolveBulk(); return; }
-  const input = $("url-input");
-  if (!input) return;
-  const query = input.value.trim();
-  if (!query) return;
-  addLog(`Searching: "${query}"...`, "info");
-  await resolveSingle(query);
-}
-
-function renderResults(results) {
-  const container = $("search-results");
-  if (!container) return;
-  container.innerHTML = "";
-  const bulk = isBulkMode();
-  const isPlaylistSet = results.length > 0 && results.some((r) => Boolean(r.folderName || r.folder_name));
-  results.forEach((track) => {
-    const item = document.createElement("div");
-    item.className = "search-result-item";
-    item.style.cssText = "display:flex;align-items:center;gap:12px;padding:10px 12px;cursor:pointer;border-bottom:1px solid var(--border);";
-    const imgSrc = track.coverUrl || "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 24 24' fill='none' stroke='%23666' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 18V5l12-2v13'%3E%3C/path%3E%3Ccircle cx='6' cy='18' r='3'%3E%3C/circle%3E%3Ccircle cx='18' cy='16' r='3'%3E%3C/circle%3E%3C/svg%3E";
-    const dur = track.durationMs ? `${Math.floor(track.durationMs / 60000)}:${String(Math.floor((track.durationMs % 60000) / 1000)).padStart(2, "0")}` : "";
-    const metaParts = [track.artist];
-    if (track.year) metaParts.push(track.year);
-    if (dur) metaParts.push(dur);
-    const metaStr = metaParts.filter(Boolean).join(" • ");
-    item.innerHTML = `
-      <img src="${imgSrc}" alt="" style="width:48px;height:48px;border-radius:8px;object-fit:cover;flex-shrink:0;">
-      <div style="min-width:0;flex:1;">
-        <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${track.title}</div>
-        <div style="color:var(--text-dim);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${metaStr}</div>
-      </div>
-    `;
-    item.addEventListener("click", () => {
-      Array.from(container.children).forEach((c) => { c.style.background = "transparent"; c.style.borderLeft = "none"; });
-      item.style.background = "var(--surface-3)";
-      item.style.borderLeft = "3px solid var(--accent)";
-      if (bulk || isPlaylistSet) state.selectedTracks = results; else state.selectedTracks = [track];
-      const input = $("url-input");
-      if (input) input.value = `${track.title} - ${track.artist}`;
-      addLog(`Selected: ${track.title}`, "success");
-      if (state.selectedTracks.length > 1) {
-        populateBulkDropdown(state.selectedTracks);
+    if (!rows.length) { fallback("no " + label + " formats returned"); return; }
+    let html = '<option value="">Select quality…</option>';
+    rows.forEach(q => {
+      const bytes = Number(q.size_bytes) || 0;
+      const mb = bytes ? (bytes / 1048576).toFixed(1) + " MB" : "size unknown";
+      const sz = (bytes && q.size_kind === "estimate") ? "≈ " + mb : mb;
+      if (mode === "audio") {
+        html += '<option value="' + String(q.abr || "best") + '">' + (q.abr || "?") +
+          " kbps · " + (q.acodec || q.ext || "codec unknown") + " · " + sz + "</option>";
       } else {
-        populateQualityDropdown(state.selectedTracks[0]);
+        const fps = (q.fps || 0) > 30 ? String(q.fps) : "";
+        html += '<option value="' + String(q.height) + '">' + (q.height || "?") + "p" + fps +
+          " · " + (q.vcodec || "codec unknown") + " · " + sz + "</option>";
       }
-      checkReady();
     });
-    container.appendChild(item);
-  });
-  if (bulk || isPlaylistSet) {
-    state.selectedTracks = results;
-    addLog(`Selected all ${results.length} tracks for download.`, "success");
-    checkReady();
-  } else if (results.length === 1) {
-    state.selectedTracks = results;
-    checkReady();
-  } else {
-    addLog(`Found ${results.length} matches — click one to select it.`, "info");
+    if (state.sizeCache) state.sizeCache[track.id] = qs;
+    finish(html);
   }
-  container.hidden = false;
-}
 
-function hideResults() {
-  const container = $("search-results");
-  if (container) container.hidden = true;
-}
-
-function setMode() {
-  const isSync = $("mode-sync")?.checked;
-  state.mode = isSync ? "sync" : "download";
-  const textEl = $("what-happens-text");
-  const startBtn = $("start-btn");
-  if (textEl) {
-    if (isSync) {
-      textEl.textContent = "Compares local files, skips existing tracks, downloads new ones.";
-      if (startBtn) startBtn.textContent = "Start sync";
-    } else {
-      textEl.textContent = "Overwrites existing files and downloads every selected track.";
-      if (startBtn) startBtn.textContent = "Start download";
-    }
-  }
-  checkReady();
-  persistSettings();
-}
-
-function setMediaMode(mode) {
-  state.mediaMode = mode === "video" ? "video" : "audio";
-  document.querySelectorAll("[data-media-mode]").forEach((btn) => {
-    btn.classList.toggle("is-active", btn.dataset.mediaMode === state.mediaMode);
-  });
-  const qualityLabel = document.getElementById("quality-label");
-  if (qualityLabel) {
-    qualityLabel.textContent = state.mediaMode === "video" ? "Video quality" : "Audio quality";
-  }
-  const qualityField = document.getElementById("quality-select")?.parentElement;
-  if (qualityField) {
-    if (state.selectedTracks.length > 0) {
-      qualityField.style.display = "";
-    } else {
-      qualityField.style.display = "none";
-    }
-  }
-  if (state.selectedTracks.length > 0) {
-    if (state.selectedTracks.length > 1) {
-      populateBulkDropdown(state.selectedTracks);
-    } else {
-      populateQualityDropdown(state.selectedTracks[0]);
-    }
-  }
-  persistSettings();
-  const q = document.getElementById('url-input');
-  if (q && q.value.trim() && !/^(https?:\/\/|spotify:)/i.test(q.value.trim())
-      && !document.getElementById('search-results').hidden) { triggerSearch(); }
-}
-
-function checkReady() {
-  const startBtn = $("start-btn");
-  const sel = document.getElementById("quality-select");
-  if (!startBtn) return;
-  const hasQuality = sel.value && sel.value !== "";
-  startBtn.disabled = !(state.folder && state.selectedTracks.length > 0 && hasQuality);
-}
-
-async function startJob() {
-  if (!state.folder) return addLog("Choose an output folder first.", "error");
-  if (state.selectedTracks.length === 0) {
-    if (isBulkMode()) { await resolveBulk(); }
-    else {
-      const input = $("url-input");
-      const query = input ? input.value.trim() : "";
-      if (!query) return addLog("Search for and pick a song first.", "error");
-      await resolveSingle(query);
-    }
-  }
-  if (state.selectedTracks.length === 0) return addLog("Search for and pick a song first.", "error");
-  const selectedQuality = document.getElementById("quality-select")?.value || "best";
-  const btn = $("start-btn");
-  if (btn) { btn.disabled = true; btn.textContent = "Processing..."; }
-  const cBtn = $("cancel-btn");
-  if (cBtn) { cBtn.hidden = false; cBtn.disabled = false; }
-  const pill = $("status-pill");
-  const pillText = $("status-text");
-  if (pill && pillText) { pill.dataset.status = "running"; pillText.textContent = "Running"; }
-  const bar = $("progress-bar");
-  const barFill = $("bar-fill");
-  if (bar && barFill) { bar.classList.remove("is-empty"); barFill.style.width = "0%"; }
-  addLog(`Starting download for ${state.selectedTracks.length} track(s) [${state.mode} / ${state.mediaMode}]...`, "info");
-  try {
-    await window.__TAURI__.core.invoke("download_track", {
-      tracks: state.selectedTracks,
-      outputDir: state.folder,
-      mode: state.mode,
-      mediaMode: state.mediaMode,
-      quality: selectedQuality,
-      bulk: isBulkMode()
+  async function populateBulkDropdown(tracks) {
+    const sel = $("quality-select");
+    if (!sel) return;
+    const box = sel.parentElement;
+    if (box) box.style.display = "";
+    sel.innerHTML = '<option value="">Select quality…</option>';
+    sel.disabled = true;
+    if (typeof probeAll === "function") { await probeAll(tracks); }
+    const qualityMap = new Map();
+    tracks.forEach(track => {
+      if (state.sizeCache[track.id] && Array.isArray(state.sizeCache[track.id])) {
+        state.sizeCache[track.id].forEach(q => {
+          const key = state.mediaMode === "video" ? q.height : q.abr;
+          if (!key) return;
+          if (!qualityMap.has(key)) {
+            qualityMap.set(key, { key, codec: q.vcodec || q.acodec || q.ext || "?", totalSize: 0, trackCount: 0, est: false });
+          }
+          const entry = qualityMap.get(key);
+          entry.trackCount++;
+          if (q.size_bytes) {
+            entry.totalSize += q.size_bytes;
+            if (q.size_kind === "estimate") entry.est = true;
+          }
+        });
+      }
     });
-    if (pill && pillText) { pill.dataset.status = "done"; pillText.textContent = "Done"; }
-  } catch (e) {
-    addLog("Download failed: " + e, "error");
-    if (pill && pillText) { pill.dataset.status = "error"; pillText.textContent = "Error"; }
-  } finally {
-    if (btn) { btn.disabled = false; setMode(); }
-    const cBtn2 = $("cancel-btn"); if (cBtn2) { cBtn2.hidden = true; cBtn2.disabled = false; }
-  }
-}
-
-function closeSyncDeleteModal() {
-  const modal = document.getElementById("sync-delete-modal");
-  if (modal) modal.style.display = "none";
-  if (syncDeleteCountdown) { clearInterval(syncDeleteCountdown); syncDeleteCountdown = null; }
-  pendingDeletionFiles = [];
-  pendingDeletionStatePath = "";
-}
-
-function sizeLabel(q) {
-  const b = Number(q && q.size_bytes) || 0;
-  if (!b) return "size unknown";
-  const mb = (b / 1048576).toFixed(1) + " MB";
-  return (q && q.size_kind === "estimate") ? "≈ " + mb : mb;
-}
-
-async function populateQualityDropdown(track) {
-  const sel = document.getElementById("quality-select");
-  if (!sel) return;
-  const box = sel.parentElement;
-  if (!track || !track.id) { if (box) box.style.display = "none"; return; }
-  if (box) box.style.display = "";
-  const gen = ++state.probeGen;
-  const mode = state.mediaMode;
-  const label = mode === "video" ? "video" : "audio";
-  sel.innerHTML = '<option value="">Checking sizes...</option>';
-  sel.disabled = true;
-  const finish = (html) => {
-    if (gen !== state.probeGen) return;
-    sel.innerHTML = html;
+    const sorted = Array.from(qualityMap.values()).sort((a, b) => b.key - a.key);
+    sorted.forEach(q => {
+      const opt = document.createElement("option");
+      const sizeMB = (q.totalSize / (1024 * 1024)).toFixed(1);
+      const sizeStr = q.totalSize ? (q.est ? "≈ " + sizeMB : sizeMB) + " MB" : "size unknown";
+      if (state.mediaMode === "video") {
+        opt.value = q.key;
+        opt.textContent = `${q.key}p · ${q.codec} · ${sizeStr} total (${q.trackCount} tracks)`;
+      } else {
+        opt.value = q.key;
+        opt.textContent = `${q.key}kbps · ${q.codec} · ${sizeStr} total (${q.trackCount} tracks)`;
+      }
+      sel.appendChild(opt);
+    });
+    if (sel.options.length > 1) sel.value = sel.options[1].value;
     sel.disabled = false;
     sel.addEventListener("change", checkReady);
-    if (typeof updateTotal === "function") { sel.addEventListener("change", updateTotal); updateTotal(); }
+    sel.addEventListener("change", updateTotal);
     checkReady();
-  };
-  const fallback = (why) => {
-        finish('<option value="best">Best available ' + label + ' · size unknown</option>');
-  };
-  let probeUrl = track.id;
-  const YT = /^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be|music\.youtube\.com)\//i;
-  if (!YT.test(track.id)) {
-    try {
-      const tr = await window.__TAURI__.core.invoke("resolve_target", { query: track.id, song: track.title || "", artist: track.artist || "", mediaMode: state.mediaMode, durationS: (track.durationMs || 0) / 1000 });
-      if (tr && tr.target && YT.test(tr.target)) probeUrl = tr.target;
-      else { fallback("no YouTube target found"); return; }
-    } catch (e) { fallback("target resolve failed: " + e); return; }
+    updateTotal();
   }
-  const timer = new Promise((res) => setTimeout(() => res({ __timeout: true }), 60000));
-  let r;
-  try {
-    r = await Promise.race([
-      window.__TAURI__.core.invoke("probe_size", { url: probeUrl, quality: "best" }),
-      timer
-    ]);
-  } catch (e) { fallback("failed: " + e); return; }
-  if (gen !== state.probeGen) return;
-  if (r && r.__timeout) { fallback("timed out after 60s"); return; }
-  const qs = (r && r.qualities) || [];
-  const rows = qs.filter((q) => mode === "audio"
-    ? (q.type === "audio" || (!q.height && (q.vcodec === "none" || !q.vcodec)))
-    : (q.type === "video" || q.height > 0));
-  if (!rows.length) { fallback("no " + label + " formats returned"); return; }
-  let html = '<option value="">Select quality...</option>';
-  rows.forEach((q) => {
-    const bytes = Number(q.size_bytes) || 0;
-    const mb = bytes ? (bytes / 1048576).toFixed(1) + " MB" : "size unknown";
-    const size = (bytes && q.size_kind === "estimate") ? "≈ " + mb : mb;
-    if (mode === "audio") {
-      html += '<option value="' + String(q.abr || "best") + '">' + (q.abr || "?") +
-              " kbps · " + (q.acodec || q.ext || "codec unknown") + " · " + size + "</option>";
-    } else {
-      const fps = (q.fps || 0) > 30 ? String(q.fps) : "";
-      html += '<option value="' + String(q.height) + '">' + (q.height || "?") + "p" + fps +
-              " · " + (q.vcodec || "codec unknown") + " · " + size + "</option>";
+
+  async function triggerSearch() {
+    if (!state.isTauri) return alert("Search requires the Tauri app.");
+    state.selectedTracks = [];
+    checkReady();
+    if (state.view === "bulk") { await resolveBulk(); return; }
+    const input = $("url-input");
+    if (!input) return;
+    const query = input.value.trim();
+    if (!query) return;
+    addLog(`Searching: "${query}"...`, "info");
+    await resolveSingle(query);
+  }
+
+  async function startJob() {
+    if (!state.folder) return addLog("Choose an output folder first.", "error");
+    if (state.selectedTracks.length === 0) {
+      if (state.view === "bulk") { await resolveBulk(); }
+      else {
+        const input = $("url-input");
+        const query = input ? input.value.trim() : "";
+        if (!query) return addLog("Search for and pick a song first.", "error");
+        await resolveSingle(query);
+      }
     }
-  });
-  if (state.sizeCache) state.sizeCache[track.id] = qs;
-  finish(html);
-}
-
-async function cancelJob() {
-  const btn = $("cancel-btn");
-  if (btn) btn.disabled = true;
-  addLog("Cancel requested…", "warn");
-  let stopped = false;
-  for (const cmd of ["cancel_batch", "cancel_download", "stop_batch"]) {
-    try { await window.__TAURI__.core.invoke(cmd); stopped = true; break; } catch (e) { /* try next */ }
+    if (state.selectedTracks.length === 0) return addLog("Search for and pick a song first.", "error");
+    const selectedQuality = $("quality-select")?.value || "best";
+    const btn = $("start-btn");
+    if (btn) { btn.disabled = true; btn.textContent = "Processing…"; }
+    const cBtn = $("cancel-btn");
+    if (cBtn) { cBtn.hidden = false; cBtn.disabled = false; }
+    setStatus("running", "Running");
+    setRunning(true);
+    setActivityOpen(true);
+    const bar = $("progress-bar");
+    const barFill = $("bar-fill");
+    if (bar && barFill) { bar.classList.remove("is-empty"); barFill.style.width = "0%"; }
+    addLog(`Starting download for ${state.selectedTracks.length} track(s) [${state.mode} / ${state.mediaMode}]...`, "info");
+    try {
+      await invoke("download_track", {
+        tracks: state.selectedTracks,
+        outputDir: state.folder,
+        mode: state.mode,
+        mediaMode: state.mediaMode,
+        quality: selectedQuality,
+        bulk: state.view === "bulk"
+      });
+      setStatus("done", "Done");
+      addLog("All done.", "success");
+    } catch (e) {
+      addLog("Download failed: " + e, "error");
+      setStatus("error", "Error");
+    } finally {
+      setRunning(false);
+      if (btn) { btn.disabled = false; setMode(); }
+      const cBtn2 = $("cancel-btn"); if (cBtn2) { cBtn2.hidden = true; cBtn2.disabled = false; }
+    }
   }
-  if (!stopped) addLog("No backend cancel command — the current file may finish.", "warn");
-  const pill = $("status-pill"), pillText = $("status-text");
-  if (pill && pillText) { pill.dataset.status = "cancelled"; pillText.textContent = "Cancelled"; }
-  if (btn) { btn.hidden = true; btn.disabled = false; }
-  const start = $("start-btn");
-  if (start) start.disabled = false;
-  setMode();
-}
 
-function wireUtilityControls() {
-  const logBlock = document.getElementById("log-block");
-  const collapseBtn = document.getElementById("log-collapse-btn");
-  if (collapseBtn && logBlock) {
-    collapseBtn.addEventListener("click", () => {
-      const collapsed = logBlock.classList.toggle("is-collapsed");
-      collapseBtn.textContent = collapsed ? "Expand" : "Collapse";
-      collapseBtn.setAttribute("aria-expanded", String(!collapsed));
+  async function cancelJob() {
+    const btn = $("cancel-btn");
+    if (btn) btn.disabled = true;
+    addLog("Cancel requested…", "warn");
+    let stopped = false;
+    for (const cmd of ["cancel_batch", "cancel_download", "stop_batch"]) {
+      try { await invoke(cmd); stopped = true; break; } catch (e) { /* try next */ }
+    }
+    if (!stopped) addLog("No backend cancel command — the current file may finish.", "warn");
+    setStatus("cancelled", "Cancelled");
+    if (btn) { btn.hidden = true; btn.disabled = false; }
+    const start = $("start-btn"); if (start) start.disabled = false;
+    setMode();
+  }
+
+  function closeSyncDeleteModal() {
+    const modal = $("sync-delete-modal");
+    if (modal) modal.style.display = "none";
+    if (syncDeleteCountdown) { clearInterval(syncDeleteCountdown); syncDeleteCountdown = null; }
+    pendingDeletionFiles = [];
+    pendingDeletionStatePath = "";
+  }
+
+  async function openPreview(track) {
+    if (!state.isTauri) return showToast("Preview requires the Tauri app.");
+    if (state.preview.track && state.preview.track.id === track.id) return;
+    closePreview();
+    const overlay = $("preview-overlay");
+    overlay.hidden = false;
+    $("preview-cover").src = track.coverUrl || PLACEHOLDER;
+    $("preview-title").textContent = track.title || "—";
+    const metaParts = [track.artist, track.year].filter(Boolean);
+    $("preview-artist").textContent = metaParts.join(" • ") || "—";
+    const stage = $("preview-stage");
+    const status = $("preview-status");
+    stage.innerHTML = '<div class="stage-spinner"></div>';
+    stage.classList.add("is-loading");
+    status.className = "preview-status is-loading";
+    status.textContent = "Finding preview stream…";
+    state.preview = { track, data: null, mode: "audio", el: null };
+    try {
+      const r = await invoke("get_preview", {
+        query: track.id, song: track.title || "", artist: track.artist || "",
+        mediaMode: state.mediaMode, durationS: (track.durationMs || 0) / 1000
+      });
+      if (!state.preview.track || state.preview.track.id !== track.id) return;
+      state.preview.data = r;
+      stage.classList.remove("is-loading");
+      status.className = "preview-status";
+      status.textContent = "";
+      setPreviewMode("audio");
+      addLog(`Preview ready: ${track.title}`, "info");
+    } catch (e) {
+      stage.classList.remove("is-loading");
+      status.className = "preview-status is-error";
+      status.textContent = "Preview failed: " + e;
+      addLog("Preview failed for " + (track.title || track.id) + ": " + e, "error");
+    }
+  }
+
+  function setPreviewMode(mode) {
+    const p = state.preview;
+    if (!p.data) return;
+    let url = mode === "video" ? p.data.video_url : p.data.audio_url;
+    let actual = mode;
+    if (!url) {
+      if (mode === "video" && p.data.audio_url) { actual = "audio"; url = p.data.audio_url; }
+      else if (mode === "audio" && p.data.video_url) { actual = "video"; url = p.data.video_url; }
+      else if (p.track && p.track.previewUrl && mode === "audio") { actual = "audio"; url = p.track.previewUrl; }
+    }
+    p.mode = actual;
+    document.querySelectorAll("#preview-switch [data-preview-mode]").forEach(b => b.classList.toggle("is-active", b.dataset.previewMode === actual));
+    const stage = $("preview-stage");
+    const status = $("preview-status");
+    stage.innerHTML = "";
+    if (!url) {
+      status.className = "preview-status is-error";
+      status.textContent = "No " + mode + " preview stream available.";
+      return;
+    }
+    let el;
+    if (actual === "video") {
+      el = document.createElement("video");
+      el.controls = true; el.src = url; el.preload = "auto";
+    } else {
+      el = document.createElement("audio");
+      el.controls = true; el.src = url; el.preload = "auto";
+    }
+    stage.appendChild(el);
+    p.el = el;
+    el.addEventListener("play", () => {
+      $("preview-overlay").classList.add("is-playing");
+      $("preview-eq").classList.add("is-live");
+    });
+    el.addEventListener("pause", () => {
+      $("preview-overlay").classList.remove("is-playing");
+      $("preview-eq").classList.remove("is-live");
+    });
+    el.addEventListener("ended", () => {
+      $("preview-overlay").classList.remove("is-playing");
+      $("preview-eq").classList.remove("is-live");
+    });
+    el.play().catch(() => {});
+    status.className = "preview-status";
+    const dur = p.data.duration_s ? ` · ${fmtS(p.data.duration_s)}` : "";
+    const srcText = p.data.target ? " · " + p.data.target : "";
+    status.textContent = (actual === "video" ? "Video" : "Audio") + " preview" + dur + srcText;
+  }
+
+  function closePreview() {
+    const p = state.preview;
+    if (p.el) { try { p.el.pause(); } catch (e) {} }
+    state.preview = { track: null, data: null, mode: "audio", el: null };
+    const overlay = $("preview-overlay");
+    if (overlay) { overlay.hidden = true; overlay.classList.remove("is-playing"); }
+    $("preview-eq")?.classList.remove("is-live");
+    const stage = $("preview-stage");
+    if (stage) { stage.innerHTML = ""; stage.classList.remove("is-loading"); }
+    const status = $("preview-status");
+    if (status) { status.textContent = ""; status.className = "preview-status"; }
+  }
+
+  async function loadHistory() {
+    const list = $("history-list");
+    if (!list) return;
+    if (!state.isTauri) { list.innerHTML = '<div class="results-empty">History requires the Tauri app.</div>'; return; }
+    list.innerHTML = '<div class="results-empty">Loading…</div>';
+    try {
+      const entries = await invoke("get_history", { limit: 50 });
+      renderHistory(entries || []);
+    } catch (e) { list.innerHTML = `<div class="results-empty">Could not load history: ${e}</div>`; }
+  }
+
+  function renderHistory(entries) {
+    const list = $("history-list");
+    list.innerHTML = "";
+    if (!entries.length) { list.innerHTML = '<div class="results-empty">No jobs yet — downloads and syncs appear here.</div>'; return; }
+    entries.forEach(en => {
+      const item = document.createElement("div");
+      item.className = "history-item";
+      const st = (en.status || "").toLowerCase();
+      let cls = "";
+      if (/done|success|finished|complete/.test(st)) cls = "done";
+      else if (/error|fail/.test(st)) cls = "error";
+      const meta = [en.trackCount + " track" + (en.trackCount === 1 ? "" : "s"), en.mode, en.mediaMode, en.quality, en.timestamp].filter(Boolean).join(" · ");
+      const statusEl = document.createElement("span");
+      statusEl.className = "history-status " + cls;
+      const info = document.createElement("div");
+      info.className = "history-info";
+      const title = document.createElement("div");
+      title.className = "history-title";
+      title.textContent = en.title || en.folder || "Job";
+      const metaEl = document.createElement("div");
+      metaEl.className = "history-meta";
+      metaEl.textContent = meta;
+      info.appendChild(title);
+      info.appendChild(metaEl);
+      item.appendChild(statusEl);
+      item.appendChild(info);
+      list.appendChild(item);
     });
   }
-  const clearBtn = document.getElementById("log-clear-btn");
-  if (clearBtn) {
-    clearBtn.addEventListener("click", () => {
-      const list = $("log-lines");
-      if (list) list.innerHTML = "";
-      const empty = $("log-empty");
-      if (empty) empty.hidden = false;
-    });
-  }
-  const cancelBtn = document.getElementById("cancel-btn");
-  if (cancelBtn) cancelBtn.addEventListener("click", cancelJob);
-}
 
-window.populateQualityDropdown = populateQualityDropdown;
-
-async function populateBulkDropdown(tracks) {
-  const sel = document.getElementById("quality-select");
-  if (!sel) return;
-  const box = sel.parentElement;
-  if (box) box.style.display = "";
-  sel.innerHTML = '<option value="">Select quality...</option>';
-  sel.disabled = true;
-  if (typeof probeAll === "function") { await probeAll(tracks); }
-  const qualityMap = new Map();
-  tracks.forEach(track => {
-    if (state.sizeCache[track.id] && Array.isArray(state.sizeCache[track.id])) {
-      state.sizeCache[track.id].forEach(q => {
-        const key = state.mediaMode === "video" ? q.height : q.abr;
-        if (!key) return;
-        if (!qualityMap.has(key)) {
-          qualityMap.set(key, {
-            key: key,
-            codec: q.vcodec || q.acodec || q.ext || "?",
-            totalSize: 0,
-            trackCount: 0,
-            est: false
-          });
-        }
-        const entry = qualityMap.get(key);
-        entry.trackCount++;
-        if (q.size_bytes) {
-          entry.totalSize += q.size_bytes;
-          if (q.size_kind === "estimate") entry.est = true;
-        }
+  function wireUtilityControls() {
+    const logClear = $("log-clear-btn");
+    if (logClear) {
+      logClear.addEventListener("click", () => {
+        const list = $("log-lines");
+        if (list) list.innerHTML = "";
+        const empty = $("log-empty");
+        if (empty) empty.hidden = false;
       });
     }
-  });
-  const sorted = Array.from(qualityMap.values()).sort((a, b) => b.key - a.key);
-  sorted.forEach(q => {
-    const opt = document.createElement("option");
-    const sizeMB = (q.totalSize / (1024 * 1024)).toFixed(1);
-    const sizeStr = q.totalSize ? (q.est ? "≈ " + sizeMB : sizeMB) + " MB" : "size unknown";
-    if (state.mediaMode === "video") {
-      opt.value = q.key;
-      opt.textContent = `${q.key}p · ${q.codec} · ${sizeStr} total (${q.trackCount} tracks)`;
-    } else {
-      opt.value = q.key;
-      opt.textContent = `${q.key}kbps · ${q.codec} · ${sizeStr} total (${q.trackCount} tracks)`;
-    }
-    sel.appendChild(opt);
-  });
-  if (sel.options.length > 1) {
-    sel.value = sel.options[1].value;
+    const cancelBtn = $("cancel-btn");
+    if (cancelBtn) cancelBtn.addEventListener("click", cancelJob);
+    const activityToggle = $("activity-toggle");
+    if (activityToggle) activityToggle.addEventListener("click", () => setActivityOpen($("activity-bar").classList.contains("is-collapsed")));
   }
-  sel.disabled = false;
-  sel.addEventListener("change", checkReady);
-  sel.addEventListener("change", updateTotal);
-  checkReady();
-  updateTotal();
-}
 
-document.addEventListener("DOMContentLoaded", () => {
-  $("browse-btn")?.addEventListener("click", browseFolder);
-  $("start-btn")?.addEventListener("click", startJob);
-  $("find-btn")?.addEventListener("click", triggerSearch);
-  $("url-input")?.addEventListener("keypress", (e) => { if (e.key === "Enter") triggerSearch(); });
-  $("mode-download")?.addEventListener("change", setMode);
-  $("mode-sync")?.addEventListener("change", setMode);
-  document.querySelectorAll("[data-media-mode]").forEach((btn) => {
-    btn.addEventListener("click", () => setMediaMode(btn.dataset.mediaMode));
+  document.addEventListener("DOMContentLoaded", () => {
+    $("browse-btn")?.addEventListener("click", browseFolder);
+    $("start-btn")?.addEventListener("click", startJob);
+    $("find-btn")?.addEventListener("click", triggerSearch);
+    $("url-input")?.addEventListener("keypress", (e) => { if (e.key === "Enter") triggerSearch(); });
+    $("bulk-find-btn")?.addEventListener("click", () => { if (state.view === "bulk") resolveBulk(); });
+    $("history-refresh-btn")?.addEventListener("click", loadHistory);
+    $("preview-btn")?.addEventListener("click", () => { if (state.selectedTracks.length === 1) openPreview(state.selectedTracks[0]); });
+    $("preview-close")?.addEventListener("click", closePreview);
+    $("preview-audio-btn")?.addEventListener("click", () => setPreviewMode("audio"));
+    $("preview-video-btn")?.addEventListener("click", () => setPreviewMode("video"));
+    $("mode-download")?.addEventListener("change", setMode);
+    $("mode-sync")?.addEventListener("change", setMode);
+    document.querySelectorAll("[data-media-mode]").forEach(btn => {
+      btn.addEventListener("click", () => setMediaMode(btn.dataset.mediaMode));
+    });
+    document.querySelectorAll(".mode-btn[data-view]").forEach(btn => {
+      btn.addEventListener("click", () => setView(btn.dataset.view));
+    });
+    const themeBtn = $("theme-toggle");
+    if (themeBtn) themeBtn.addEventListener("click", () => applyTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light"));
+    $("batch-resume-btn")?.addEventListener("click", async () => {
+      const modal = $("batch-pause-modal");
+      if (modal) modal.style.display = "none";
+      try { await invoke("resume_batch"); addLog("Resuming batch…", "info"); }
+      catch (e) { addLog("Could not resume batch: " + e, "error"); }
+    });
+    $("sync-delete-cancel-btn")?.addEventListener("click", () => {
+      closeSyncDeleteModal();
+      addLog("Sync: Kept old files.", "info");
+    });
+    $("sync-delete-confirm-btn")?.addEventListener("click", async () => {
+      if (pendingDeletionFiles.length === 0) return;
+      try {
+        await invoke("delete_orphaned_files", { files: pendingDeletionFiles, statePath: pendingDeletionStatePath });
+        addLog(`Sync: Deleted ${pendingDeletionFiles.length} old file(s).`, "success");
+      } catch (e) { addLog("Sync deletion failed: " + e, "error"); }
+      closeSyncDeleteModal();
+    });
+    wireUtilityControls();
+    document.addEventListener("click", (e) => {
+      const input = $("url-input");
+      const results = $("search-results");
+      const findBtn = $("find-btn");
+      const previewBtn = $("preview-btn");
+      if (input && results && findBtn && previewBtn &&
+          !input.contains(e.target) && !results.contains(e.target) &&
+          !findBtn.contains(e.target) && !previewBtn.contains(e.target)) {
+        results.hidden = true;
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      const overlay = $("preview-overlay");
+      if (!overlay || overlay.hidden) return;
+      const p = state.preview;
+      if (e.key === "Escape") { closePreview(); }
+      else if (e.key === " " && p.el) { e.preventDefault(); if (p.el.paused) p.el.play().catch(() => {}); else p.el.pause(); }
+      else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && p.el) {
+        e.preventDefault();
+        p.el.currentTime = Math.max(0, (p.el.currentTime || 0) + (e.key === "ArrowRight" ? 5 : -5));
+      }
+    });
+    initTheme();
+    setView("single");
+    setMode();
+    loadSettings();
   });
-  setupTabs();
-  setMode();
-  loadSettings();
-  wireUtilityControls();
-  document.addEventListener("click", (e) => {
-    const input = $("url-input");
-    const results = $("search-results");
-    const findBtn = $("find-btn");
-    if (input && results && findBtn && !input.contains(e.target) && !results.contains(e.target) && !findBtn.contains(e.target)) {
-      hideResults();
-    }
-  });
-  document.getElementById("batch-resume-btn")?.addEventListener("click", async () => {
-    const modal = document.getElementById("batch-pause-modal");
-    if (modal) modal.style.display = "none";
-    try { await window.__TAURI__.core.invoke("resume_batch"); addLog("Resuming batch…", "info"); }
-    catch (e) { addLog("Could not resume batch: " + e, "error"); }
-  });
-  document.getElementById("sync-delete-cancel-btn")?.addEventListener("click", () => {
-    closeSyncDeleteModal();
-    addLog("Sync: Kept old files.", "info");
-  });
-  document.getElementById("sync-delete-confirm-btn")?.addEventListener("click", async () => {
-    if (pendingDeletionFiles.length === 0) return;
-    try {
-      await window.__TAURI__.core.invoke("delete_orphaned_files", { files: pendingDeletionFiles, statePath: pendingDeletionStatePath });
-      addLog(`Sync: Deleted ${pendingDeletionFiles.length} old file(s).`, "success");
-    } catch (e) { addLog("Sync deletion failed: " + e, "error"); }
-    closeSyncDeleteModal();
-  });
-  setupBulkFind();
-  const sel = document.getElementById("quality-select");
-  if (sel && sel.parentElement) sel.parentElement.style.display = "none";
-});
 })();
